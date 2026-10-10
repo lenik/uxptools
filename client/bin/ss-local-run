@@ -1,0 +1,32 @@
+#!/bin/bash
+# Invoked by ss-local@.service; env from ~/.ss/channels/%i.env
+set -euo pipefail
+
+SS_LOCAL_BIN="${SS_LOCAL_BIN:-/usr/bin/ss-local}"
+if [[ -z "${XRAY_BIN:-}" ]]; then
+    for c in /usr/bin/xray /usr/local/bin/xray "$HOME/bin/xray"; do
+        [[ -x "$c" ]] && XRAY_BIN=$c && break
+    done
+fi
+XRAY_BIN="${XRAY_BIN:-xray}"
+
+if [[ "${MODE:-}" == "reality" ]]; then
+    conf="${REALITY_CONFIG:-$HOME/.ss/xray/reality-client.json}"
+    exec "$XRAY_BIN" run -c "$conf"
+fi
+
+args=(
+    -s "$SERVER"
+    -p "$REMOTE_PORT"
+    -l "$LOCAL_PORT"
+    -b 0.0.0.0
+    -k "$PASSWORD"
+    -m "$METHOD"
+    -t 300
+)
+if [[ -n "${PLUGIN:-}" ]]; then
+    args+=(--plugin "$PLUGIN" --plugin-opts "${PLUGIN_OPTS:-}")
+else
+    args+=(-u)
+fi
+exec "$SS_LOCAL_BIN" "${args[@]}"

@@ -1,0 +1,83 @@
+#!/bin/bash
+# Watch ss-local@ channels: probe SOCKS; on failure restart with backoff.
+# Backoff doubles after each failed restart, capped at 10 minutes. No retry limit.
+set -uo pipefail
+
+SS_HOME="${SS_HOME:-$HOME/.ss}"
+CHAN_DIR="${SS_HOME}/channels"
+PROBE_URL="${SS_PROBE_URL:-https://www.gstatic.com/generate_204}"
+PROBE_TIMEOUT="${SS_PROBE_TIMEOUT:-8}"
+HEALTHY_INTERVAL="${SS_HEALTHY_INTERVAL:-60}"   # seconds between probes when OK
+BACKOFF_INIT="${SS_BACKOFF_INIT:-15}"           # first wait after a failed restart
+BACKOFF_MAX="${SS_BACKOFF_MAX:-600}"            # 10 minutes
+TICK="${SS_WATCH_TICK:-5}"                      # main loop tick
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+
+list_channels() {
+    local f
+    for f in "$CHAN_DIR"/*.env; do
+        [[ -f "$f" ]] || continue
+        basename "$f" .env
+    done
+}
+
+load_local_port() {
+    local ch="$1" envf="$CHAN_DIR/${ch}.env"
+    [[ -f "$envf" ]] || return 1
+    # isolate env load
+    LOCAL_PORT=$(
+        set -a
+        # shellcheck disable=SC1090
+        source "$envf"
+        set +a
+        printf '%s' "${LOCAL_PORT:-}"
+    )
+    [[ -n "$LOCAL_PORT" ]]
+}
+
+probe() {
+    local port="$1" code
+    code=$(curl -sS --max-time "$PROBE_TIMEOUT" \
+        -x "socks5h://127.0.0.1:${port}" \
+        -o /dev/null -w '%{http_code}' \
+        "$PROBE_URL" 2>/dev/null || printf '000')
+    [[ "$code" =~ ^[23] ]]
+}
+
+declare -A BACKOFF=()
+declare -A NEXT=()
+
+log "watch start home=$SS_HOME probe=$PROBE_URL healthy=${HEALTHY_INTERVAL}s backoff=${BACKOFF_INIT}..${BACKOFF_MAX}s"
+
+while true; do
+    now=$(date +%s)
+    while IFS= read -r ch; do
+        [[ -n "$ch" ]] || continue
+        if [[ -n "${NEXT[$ch]:-}" ]] && (( now < NEXT[$ch] )); then
+            continue
+        fi
+        if ! load_local_port "$ch"; then
+            log "WARN $ch: missing LOCAL_PORT"
+            NEXT[$ch]=$((now + HEALTHY_INTERVAL))
+            continue
+        fi
+        port=$LOCAL_PORT
+        if systemctl --user is-active --quiet "ss-local@${ch}.service" && probe "$port"; then
+            BACKOFF[$ch]=$BACKOFF_INIT
+            NEXT[$ch]=$((now + HEALTHY_INTERVAL))
+            continue
+        fi
+        log "FAIL $ch :${port} — restart ss-local@${ch}"
+        systemctl --user restart "ss-local@${ch}.service" || true
+        b=${BACKOFF[$ch]:-$BACKOFF_INIT}
+        NEXT[$ch]=$((now + b))
+        log "backoff $ch ${b}s"
+        if (( b * 2 > BACKOFF_MAX )); then
+            BACKOFF[$ch]=$BACKOFF_MAX
+        else
+            BACKOFF[$ch]=$((b * 2))
+        fi
+    done < <(list_channels)
+    sleep "$TICK"
+done

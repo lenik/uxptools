@@ -1,0 +1,14 @@
+[Unit]
+Description=Watch ss-local@ channels (probe + backoff restart)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=SS_HOME=%h/.ss
+ExecStart=%h/.ss/bin/ss-local-watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

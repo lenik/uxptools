@@ -1,0 +1,21 @@
+# Client (`ss-local@CH`) — installed to `~/.ss` by `make install`
+
+Source of truth: repo `client/`. Edit here, then `make install-client`.
+
+```bash
+make install-client
+make up                 # ss-local@* + ss-local-watch
+CH=kr1-5275 make log
+make watch-log          # watchdog journal
+```
+
+## Watchdog
+
+`ss-local-watch` probes each channel’s SOCKS (`SS_PROBE_URL`, default Google 204).  
+On failure: `systemctl --user restart ss-local@CH`, then wait with backoff  
+`15s → 30s → … → 600s` (max 10 min), **no restart count limit**.  
+Success resets backoff. Unit: `ss-local-watch.service`.
+
+## Passwords
+
+See root `README.md` § 改密码.
