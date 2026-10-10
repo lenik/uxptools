@@ -8,8 +8,8 @@ Wants=network-online.target
 Type=simple
 EnvironmentFile=%h/.ss/channels/%i.env
 Environment=PATH=/usr/bin:/bin
-# CH=host-localport  e.g. kr1-5271 => kr1:10527
-# local = (REMOTE % 1000)*10 + int(REMOTE / 10000)
+# CH=${REMOTE}-${PORT_BASE}${tier}  e.g. kr1-5271 → 4.kr1.bodz.net:10527
+# local = PORT_BASE*10 + tier
 ExecStart=%h/.ss/bin/ss-local-run
 Restart=on-failure
 RestartSec=2

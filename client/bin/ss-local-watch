@@ -1,6 +1,7 @@
 #!/bin/bash
 # Watch ss-local@ channels: probe SOCKS; on failure restart with backoff.
 # Backoff doubles after each failed restart, capped at 10 minutes. No retry limit.
+# Only watches channels for REMOTE/PORT_BASE from ~/.ss/.env (or env).
 set -uo pipefail
 
 SS_HOME="${SS_HOME:-$HOME/.ss}"
@@ -12,20 +13,35 @@ BACKOFF_INIT="${SS_BACKOFF_INIT:-15}"           # first wait after a failed rest
 BACKOFF_MAX="${SS_BACKOFF_MAX:-600}"            # 10 minutes
 TICK="${SS_WATCH_TICK:-5}"                      # main loop tick
 
+# Load defaults from installed .env without clobbering shell
+if [[ -f "$SS_HOME/.env" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+        k="${line%%=*}"; v="${line#*=}"
+        k="${k#"${k%%[![:space:]]*}"}"; k="${k%"${k##*[![:space:]]}"}"
+        if [[ -z "${!k+x}" ]]; then
+            export "$k=$v"
+        fi
+    done < "$SS_HOME/.env"
+fi
+REMOTE="${REMOTE:-kr1}"
+PORT_BASE="${PORT_BASE:-527}"
+PREFIX="${REMOTE}-${PORT_BASE}"
+
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 
 list_channels() {
-    local f
-    for f in "$CHAN_DIR"/*.env; do
+    local f base
+    for f in "$CHAN_DIR"/${PREFIX}[1-9].env; do
         [[ -f "$f" ]] || continue
-        basename "$f" .env
+        base=$(basename "$f" .env)
+        printf '%s\n' "$base"
     done
 }
 
 load_local_port() {
     local ch="$1" envf="$CHAN_DIR/${ch}.env"
     [[ -f "$envf" ]] || return 1
-    # isolate env load
     LOCAL_PORT=$(
         set -a
         # shellcheck disable=SC1090
@@ -48,7 +64,7 @@ probe() {
 declare -A BACKOFF=()
 declare -A NEXT=()
 
-log "watch start home=$SS_HOME probe=$PROBE_URL healthy=${HEALTHY_INTERVAL}s backoff=${BACKOFF_INIT}..${BACKOFF_MAX}s"
+log "watch start home=$SS_HOME prefix=${PREFIX}* probe=$PROBE_URL healthy=${HEALTHY_INTERVAL}s backoff=${BACKOFF_INIT}..${BACKOFF_MAX}s"
 
 while true; do
     now=$(date +%s)

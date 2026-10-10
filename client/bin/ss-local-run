@@ -11,7 +11,11 @@ fi
 XRAY_BIN="${XRAY_BIN:-xray}"
 
 if [[ "${MODE:-}" == "reality" ]]; then
-    conf="${REALITY_CONFIG:-$HOME/.ss/xray/reality-client.json}"
+    conf="${REALITY_CONFIG:-}"
+    if [[ -z "$conf" && -n "${REMOTE:-}" ]]; then
+        conf="$HOME/.ss/xray/${REMOTE}-reality-client.json"
+    fi
+    conf="${conf:-$HOME/.ss/xray/reality-client.json}"
     exec "$XRAY_BIN" run -c "$conf"
 fi
 

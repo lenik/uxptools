@@ -1,21 +1,22 @@
-# Client (`ss-local@CH`) — installed to `~/.ss` by `make install`
+# Client — rendered into `~/.ss` by `make install-client`
 
-Source of truth: repo `client/`. Edit here, then `make install-client`.
+Defaults in repo `.env` (`REMOTE`, `PORT_BASE`). Shell / `make` cmdline wins:
 
 ```bash
-make install-client
-make up                 # ss-local@* + ss-local-watch
-CH=kr1-5275 make log
-make watch-log          # watchdog journal
+REMOTE=kr1 make install-client
+REMOTE=kr1 make up
+TIER=5 make log
+# or: CH=kr1-5275 make log
 ```
+
+Channels are named `${REMOTE}-${PORT_BASE}${tier}` (e.g. `kr1-5271`).  
+Reality config file: `~/.ss/xray/${REMOTE}-reality-client.json`.
 
 ## Watchdog
 
-`ss-local-watch` probes each channel’s SOCKS (`SS_PROBE_URL`, default Google 204).  
-On failure: `systemctl --user restart ss-local@CH`, then wait with backoff  
-`15s → 30s → … → 600s` (max 10 min), **no restart count limit**.  
-Success resets backoff. Unit: `ss-local-watch.service`.
+`ss-local-watch` probes SOCKS; on failure restarts with backoff `15s…600s`, no limit.
 
 ## Passwords
 
-See root `README.md` § 改密码.
+Edit `client/tiers/*.env` in the repo, then `make install-client` and restart units.
+See root README § 改密码.
