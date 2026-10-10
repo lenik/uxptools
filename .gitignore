@@ -1,0 +1,7 @@
+vendor/xray
+vendor/ss-v2ray-plugin
+vendor/*.zip
+**/log/
+**/run/
+*.pyc
+__pycache__/
