@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AcquiSync — High-Performance Data Acquisition &amp; Mirroring</title>
+  <meta name="description" content="An open-source, distributed system designed for secure, low-latency metadata collection and high-throughput background synchronization." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fragment+Mono:ital@0;1&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <div class="atmosphere" aria-hidden="true">
+    <div class="grid-fade"></div>
+    <svg class="flow" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="beam" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3d8b7a" stop-opacity="0" />
+          <stop offset="45%" stop-color="#5ec4a8" stop-opacity="0.55" />
+          <stop offset="100%" stop-color="#c4f1e0" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <path class="beam beam-a" d="M-80 220 C 280 180, 520 320, 820 260 S 1280 140, 1520 200" fill="none" stroke="url(#beam)" stroke-width="1.5" />
+      <path class="beam beam-b" d="M-40 480 C 320 420, 560 560, 880 500 S 1240 380, 1500 460" fill="none" stroke="url(#beam)" stroke-width="1.2" />
+      <path class="beam beam-c" d="M-60 700 C 300 640, 640 780, 960 700 S 1300 620, 1520 680" fill="none" stroke="url(#beam)" stroke-width="1" />
+    </svg>
+  </div>
+
+  <header class="top">
+    <a class="brand" href="/">AcquiSync</a>
+    <nav>
+      <a href="#features">Capabilities</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#start">Get started</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">Open-source · Distributed · Edge-ready</p>
+      <h1>AcquiSync: High-Performance Data Acquisition &amp; Mirroring Framework</h1>
+      <p class="subtitle">An open-source, distributed system designed for secure, low-latency metadata collection and high-throughput background synchronization.</p>
+      <div class="cta">
+        <a class="btn primary" href="#start">Explore the stack</a>
+        <a class="btn ghost" href="#architecture">See architecture</a>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2>Built for acquisition at scale</h2>
+      <p class="lead">Inspired by frameworks like ODIN and PyMoDAQ — focused on the path from sensor edge to durable mirror.</p>
+      <div class="feature-row">
+        <article>
+          <h3>Low-latency metadata</h3>
+          <p>Capture control-plane signals with bounded delay so orchestration stays in step with the instruments.</p>
+        </article>
+        <article>
+          <h3>Background mirroring</h3>
+          <p>Ship bulk payloads out-of-band without starving interactive acquisition loops.</p>
+        </article>
+        <article>
+          <h3>Secure by default</h3>
+          <p>TLS-first edges, scoped credentials, and auditable sync windows across every node.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="architecture" class="section split">
+      <div>
+        <h2>One control plane, many mirrors</h2>
+        <p class="lead">Nodes present as peers in a single acquisition fabric — co-located or spread across sites — under one coordination point.</p>
+        <ul class="ticks">
+          <li>Edge collectors for metadata + sample streams</li>
+          <li>Relay fabric with back-pressure aware queues</li>
+          <li>Durable mirrors for offline analysis and replay</li>
+        </ul>
+      </div>
+      <aside class="panel" aria-label="Pipeline sketch">
+        <pre><code>edge.sensors
+    │  metadata (fast path)
+    ├──────────────► control.plane
+    │
+    │  bulk frames (async)
+    └──────────────► mirror.cluster
+                         └─► analysts / archives</code></pre>
+      </aside>
+    </section>
+
+    <section id="start" class="section">
+      <h2>Get started</h2>
+      <p class="lead">Clone the framework, stand up a collector, and point a mirror at your first stream.</p>
+      <div class="panel wide">
+        <pre><code>git clone https://github.com/example/acquisync.git
+cd acquisync
+make collector &amp;&amp; make mirror
+acquisync status --fabric lab-1</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span class="brand-mark">AcquiSync</span>
+    <span>High-performance acquisition &amp; mirroring</span>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>
