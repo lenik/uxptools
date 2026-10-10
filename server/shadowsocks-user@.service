@@ -1,0 +1,16 @@
+[Unit]
+Description=Shadowsocks server on port %i (user)
+Documentation=man:ss-server(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/shadowsocks/%i.env
+Environment=PATH=/usr/bin:/bin
+ExecStart=%h/.config/shadowsocks/ss-server-run %i
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Invoked by shadowsocks@.service; PORT from argv; env from *.env
+set -euo pipefail
+PORT="${1:?port}"
+if [[ "${MODE:-}" == "reality" ]]; then
+    echo "port $PORT is Reality (xray-reality.service), not ss-server" >&2
+    exit 0
+fi
+BIND="${BIND:-0.0.0.0}"
+args=(-s "$BIND" -p "$PORT" -k "$PASSWORD" -m "$METHOD" -t 300 --mtu 1452)
+if [[ -n "${PLUGIN:-}" ]]; then
+    args+=(--plugin "$PLUGIN" --plugin-opts "${PLUGIN_OPTS:-}")
+else
+    args+=(-u)
+fi
+exec /usr/bin/ss-server "${args[@]}"
