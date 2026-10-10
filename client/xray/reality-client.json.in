@@ -3,7 +3,7 @@
   "inbounds": [
     {
       "listen": "0.0.0.0",
-      "port": 5275,
+      "port": @LOCAL_PORT@,
       "protocol": "socks",
       "settings": { "udp": true }
     }
@@ -14,8 +14,8 @@
       "settings": {
         "vnext": [
           {
-            "address": "4.kr1.bodz.net",
-            "port": 50527,
+            "address": "@SERVER@",
+            "port": @REMOTE_PORT@,
             "users": [
               {
                 "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72",
