@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Insert proxy-extra.conf into acquisync front.conf before each 'location /'."""
+"""Insert proxy-extra.conf into acquisync front.conf before each 'location /'.
+
+Must run AFTER nginx.1 render-vhosts.sh (render rebuilds front.conf and would
+otherwise wipe /api/sync/stream). nginx.1 scripts/up.sh should call this last.
+"""
 from pathlib import Path
 import sys
 

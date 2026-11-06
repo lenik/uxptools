@@ -68,6 +68,13 @@ Host-side curl on fl: `:50281`/`:50282`/`:50181` OK; plugin/Reality/router ports
 - `:50284` WSS via acquisync.com — not green yet.
 - Smoke tests must use CN-reachable URLs (s1 egress cannot reach google).
 
+
+### Fix — uxplocal.1 :50184 / :50185 (2026-11-07)
+
+Root cause for **:50184** (WSS): kr1 `nginx.1` was down (system nginx held :80; :443 closed), and `up.sh` re-rendered `front.conf` **after** `patch-nginx-front.py`, wiping `/api/sync/stream` → 40527. Fixed by starting `nginx.1`, patching after render, reloading. Host curl/Chrome to `:50184` now 200.
+
+**:50185** (Reality): tunnel OK once remote path healthy; host curl/Chrome to `:50185` → baidu 200. Router `:50180` also 200.
+
 ## Open / next
 
 1. Finish host-side verification for 50283 / 50285 / 50280 (and 50284 acquisync).
