@@ -1,0 +1,2 @@
+TARGET=s1:/home/instance/uxpserv.1
+NOTE=docker uxpserv.1@s1

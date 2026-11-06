@@ -1,0 +1,17 @@
+name: uxpserv
+
+services:
+  uxpserv:
+    image: ${IMAGE:-uxpserv:1.0}
+    pull_policy: never
+    container_name: uxpserv
+    hostname: uxpserv
+    restart: unless-stopped
+    environment:
+      UXP_SITE: ${UXP_SITE:-acquisync.com}
+      UXP_LOG_DIR: /var/log/uxp
+      UXP_CONF_DIR: /etc/uxp
+      TZ: Asia/Shanghai
+    volumes:
+      - ${UXP_INSTANCE}/conf:/etc/uxp:ro
+      - ${UXP_INSTANCE}/log:/var/log/uxp

@@ -1,0 +1,3 @@
+services:
+  uxpserv:
+    network_mode: host

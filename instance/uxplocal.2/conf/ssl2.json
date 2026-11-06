@@ -1,0 +1,10 @@
+{
+  "server": "115.230.127.131",
+  "server_port": 20527,
+  "local_address": "0.0.0.0",
+  "local_port": 50282,
+  "password": "chAngEiT2",
+  "method": "xchacha20-ietf-poly1305",
+  "timeout": 60,
+  "mode": "tcp_and_udp"
+}
