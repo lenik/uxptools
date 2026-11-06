@@ -43,6 +43,22 @@ ssh s1 'make -C /home/instance/uxpserv.1 build up'
 ./scripts/sync-uxpserv-from-s1.sh
 ```
 
+
+### fl — uxplocal.1 + uxplocal.2 (2026-11-07)
+
+| Path | Value |
+|------|--------|
+| Host | `fl` (`flower-pc`) |
+| Paths | `/home/instance/uxplocal.{1,2}` + build context `/home/instance/youshape` |
+| Image | `uxplocal:1.0` (docker save/load from build host; registry TLS timed out) |
+
+| Instance | REMOTE | Ports | proxy-router |
+|----------|--------|-------|--------------|
+| uxplocal.1 | kr1 | `:50181`–`:50185`, `:50180` | **OK via `docker exec`** (`:50180` → baidu 200) |
+| uxplocal.2 | s1 `115.230.127.131` | `:50281`–`:50285`, `:50280` | **OK via `docker exec`** (`:50280` → baidu 200; picks high `:50285`) |
+
+Host-side curl on fl: `:50281`/`:50282`/`:50181` OK; plugin/Reality/router ports still flaky from host netns (same class of issue as the build host). Prefer `docker exec` for full matrix checks.
+
 ### Local — uxplocal.2 → s1 (in progress)
 - Container `uxplocal.2` Up, host-net on **5028x** (527x PIDs unchanged).
 - Conf `REMOTE=115.230.127.131`, `PORT_BASE=5028`, router `50280`.
