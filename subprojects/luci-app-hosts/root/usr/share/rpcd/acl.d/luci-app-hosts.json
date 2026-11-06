@@ -1,0 +1,23 @@
+{
+	"luci-app-hosts": {
+		"description": "Grant access to /etc/hosts editor",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/etc/hosts": [ "read" ]
+			},
+			"ubus": {
+				"file": [ "read" ]
+			}
+		},
+		"write": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/etc/hosts": [ "write" ]
+			},
+			"ubus": {
+				"file": [ "write" ]
+			}
+		}
+	}
+}

@@ -1,0 +1,87 @@
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [
+    {
+      "tag": "socks-out-to-kr1",
+      "listen": "127.0.0.1",
+      "port": 5275,
+      "protocol": "socks",
+      "settings": { "udp": true }
+    },
+    {
+      "tag": "vless-reality-in",
+      "listen": "0.0.0.0",
+      "port": 50527,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72",
+            "flow": "xtls-rprx-vision"
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "dest": "www.microsoft.com:443",
+          "xver": 0,
+          "serverNames": ["acquisync.com", "www.acquisync.com", "www.microsoft.com"],
+          "privateKey": "sN4F4cHTrfkhbzlveAB_hcli40QX_HVbu8lTz7MjTmc",
+          "shortIds": ["", "c3fd2f68"]
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls", "quic"]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy-kr1",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "kr1",
+            "port": 50527,
+            "users": [
+              {
+                "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "fingerprint": "chrome",
+          "serverName": "acquisync.com",
+          "publicKey": "Hf4Zs_NESL6P6LnSmJEQv52eP0qXonEiSKVqE9xNF2c",
+          "shortId": "c3fd2f68",
+          "spiderX": "/"
+        }
+      }
+    },
+    { "protocol": "freedom", "tag": "direct" },
+    { "protocol": "blackhole", "tag": "block" }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": ["socks-out-to-kr1"],
+        "outboundTag": "proxy-kr1"
+      }
+    ]
+  }
+}

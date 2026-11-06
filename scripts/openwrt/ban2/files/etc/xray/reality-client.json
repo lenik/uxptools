@@ -1,0 +1,44 @@
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [
+    {
+      "listen": "127.0.0.1",
+      "port": 5275,
+      "protocol": "socks",
+      "settings": { "udp": true }
+    }
+  ],
+  "outbounds": [
+    {
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "kr1",
+            "port": 50527,
+            "users": [
+              {
+                "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "fingerprint": "chrome",
+          "serverName": "acquisync.com",
+          "publicKey": "Hf4Zs_NESL6P6LnSmJEQv52eP0qXonEiSKVqE9xNF2c",
+          "shortId": "c3fd2f68",
+          "spiderX": "/"
+        }
+      },
+      "tag": "proxy"
+    },
+    { "protocol": "freedom", "tag": "direct" }
+  ]
+}

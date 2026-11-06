@@ -1,0 +1,6 @@
+# LAN clients → kr1 (3.37.84.51) via wg27_1 (s1 jump): SNAT to overlay.
+# Without this, WG peer allowed_ips (/32) drops forwarded LAN sources.
+chain srcnat_ssfail_kr1 {
+	type nat hook postrouting priority srcnat; policy accept;
+	oifname "wg27_1" ip daddr 3.37.84.51 snat to 172.27.1.22 comment "ssfail: LAN→kr1 via s1"
+}

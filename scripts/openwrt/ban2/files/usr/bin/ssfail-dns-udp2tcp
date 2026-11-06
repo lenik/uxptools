@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Bridge UDP DNS clients to a TCP DNS upstream (RFC 7766 length prefix).
+
+ss-tunnel via v2ray-plugin (WebSocket) only carries TCP; dnsmasq speaks UDP
+to 127.0.0.1#5353. This process sits in between.
+"""
+import argparse
+import socket
+import struct
+import sys
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--listen", default="127.0.0.1:5353")
+    ap.add_argument("--upstream", default="127.0.0.1:15353")
+    ap.add_argument("--timeout", type=float, default=8.0)
+    args = ap.parse_args()
+    lip, lport = args.listen.rsplit(":", 1)
+    uip, uport = args.upstream.rsplit(":", 1)
+    lport, uport = int(lport), int(uport)
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((lip, lport))
+    sys.stderr.write(f"ssfail-dns-udp2tcp {lip}:{lport} -> tcp {uip}:{uport}\n")
+
+    while True:
+        data, addr = sock.recvfrom(4096)
+        if not data:
+            continue
+        try:
+            t = socket.create_connection((uip, uport), timeout=args.timeout)
+            t.sendall(struct.pack("!H", len(data)) + data)
+            t.settimeout(args.timeout)
+            hdr = b""
+            while len(hdr) < 2:
+                chunk = t.recv(2 - len(hdr))
+                if not chunk:
+                    raise OSError("eof hdr")
+                hdr += chunk
+            (n,) = struct.unpack("!H", hdr)
+            body = b""
+            while len(body) < n:
+                chunk = t.recv(n - len(body))
+                if not chunk:
+                    raise OSError("eof body")
+                body += chunk
+            t.close()
+            sock.sendto(body, addr)
+        except Exception as e:
+            sys.stderr.write(f"query from {addr}: {e}\n")
+
+
+if __name__ == "__main__":
+    main()
