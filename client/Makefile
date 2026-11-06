@@ -57,11 +57,14 @@ watch-log:
 
 status:
 	@echo "REMOTE=$(REMOTE) PORT_BASE=$(PORT_BASE)"
-	@printf '%-16s %-8s %-8s %s\n' CH LOCAL UPSTREAM STATE
-	@for ch in $(CHANS); do \
+	@printf '%-16s %-8s %-8s %-8s %s\n' CH LOCAL UPSTREAM STATE CHECK
+	@CHECK="$(SS_HOME)/bin/ss-check"; \
+	for ch in $(CHANS); do \
 	  . "$(SS_HOME)/channels/$$ch.env"; \
 	  st=DOWN; systemctl --user is-active --quiet "ss-local@$$ch" && st=active; \
-	  printf '%-16s %-8s %-8s %s\n' "$$ch" ":$${LOCAL_PORT:--}" ":$${REMOTE_PORT:--}" "$$st"; \
+	  if [[ "$$st" == active ]]; then chk=$$("$$CHECK" "$$LOCAL_PORT" 2>/dev/null) || chk=fail; \
+	  else chk=-; fi; \
+	  printf '%-16s %-8s %-8s %-8s %s\n' "$$ch" ":$${LOCAL_PORT:--}" ":$${REMOTE_PORT:--}" "$$st" "$$chk"; \
 	done
 	@echo -n "watch: "; systemctl --user is-active $(WATCH) 2>/dev/null || echo down
 

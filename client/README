@@ -5,9 +5,12 @@ Defaults in repo `.env` (`REMOTE`, `PORT_BASE`). Shell / `make` cmdline wins:
 ```bash
 REMOTE=kr1 make install-client
 REMOTE=kr1 make up
+make status              # STATE=unit; CHECK=real SOCKS traffic (ok/fail)
 TIER=5 make log
 # or: CH=kr1-5275 make log
 ```
+
+`PLUGIN_OPTS` must be double-quoted in `tiers/*.env` (`;` breaks bare bash source).
 
 Channels are named `${REMOTE}-${PORT_BASE}${tier}` (e.g. `kr1-5271`).  
 Reality config file: `~/.ss/xray/${REMOTE}-reality-client.json`.

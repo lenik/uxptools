@@ -14,7 +14,6 @@ load_dotenv() {
         [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
         k="${line%%=*}"; v="${line#*=}"
         k="$(echo "$k" | xargs)"
-        # only set if not already in environment
         if [[ -z "${!k+x}" ]]; then
             export "$k=$v"
         fi
@@ -23,14 +22,22 @@ load_dotenv() {
 load_dotenv
 REMOTE="${REMOTE:-kr1}"
 PORT_BASE="${PORT_BASE:-527}"
-SERVER="${SERVER:-4.${REMOTE}.bodz.net}"
+DEFAULT_SERVER="${SERVER:-4.${REMOTE}.bodz.net}"
+
+# Emit KEY=VALUE safe for both systemd EnvironmentFile and bash source.
+emit_kv() {
+    local k="$1" v="$2"
+    [[ -n "$v" ]] || return 0
+    case "$v" in
+        *[[:space:]]*|*[\;\#]*|*\"*) printf '%s="%s"\n' "$k" "${v//\"/\\\"}" ;;
+        *) printf '%s=%s\n' "$k" "$v" ;;
+    esac
+}
 
 mkdir -p "$DEST/channels" "$DEST/xray"
 
-# Drop previous channels for this REMOTE prefix (keep other remotes)
 rm -f "$DEST/channels/${REMOTE}-${PORT_BASE}"[1-9].env
 rm -f "$DEST/xray/${REMOTE}-reality-client.json"
-# legacy unprefixed name from older installs
 rm -f "$DEST/xray/reality-client.json"
 
 for tier in 1 2 3 4 5; do
@@ -39,7 +46,6 @@ for tier in 1 2 3 4 5; do
     tierf="$ROOT/client/tiers/${tier}.env"
     [[ -f "$tierf" ]] || { echo "missing $tierf" >&2; exit 1; }
 
-    # shellcheck disable=SC1090
     REMOTE_PORT=""
     REMOTE_PORT_SUFFIX=""
     MODE=""
@@ -47,6 +53,7 @@ for tier in 1 2 3 4 5; do
     METHOD=""
     PLUGIN=""
     PLUGIN_OPTS=""
+    SERVER="$DEFAULT_SERVER"
     set -a
     # shellcheck source=/dev/null
     source "$tierf"
@@ -60,23 +67,22 @@ for tier in 1 2 3 4 5; do
 
     {
         echo "# generated — REMOTE=$REMOTE PORT_BASE=$PORT_BASE tier=$tier"
-        echo "REMOTE=$REMOTE"
-        echo "SERVER=$SERVER"
-        echo "LOCAL_PORT=$local_port"
-        echo "REMOTE_PORT=$rport"
-        [[ -n "${MODE:-}" ]] && echo "MODE=$MODE"
-        [[ -n "${PASSWORD:-}" ]] && echo "PASSWORD=$PASSWORD"
-        [[ -n "${METHOD:-}" ]] && echo "METHOD=$METHOD"
-        [[ -n "${PLUGIN:-}" ]] && echo "PLUGIN=$PLUGIN"
-        [[ -n "${PLUGIN_OPTS:-}" ]] && echo "PLUGIN_OPTS=$PLUGIN_OPTS"
+        emit_kv REMOTE "$REMOTE"
+        emit_kv SERVER "$SERVER"
+        emit_kv LOCAL_PORT "$local_port"
+        emit_kv REMOTE_PORT "$rport"
+        emit_kv MODE "${MODE:-}"
+        emit_kv PASSWORD "${PASSWORD:-}"
+        emit_kv METHOD "${METHOD:-}"
+        emit_kv PLUGIN "${PLUGIN:-}"
+        emit_kv PLUGIN_OPTS "${PLUGIN_OPTS:-}"
         if [[ "${MODE:-}" == "reality" ]]; then
-            echo "REALITY_CONFIG=$DEST/xray/${REMOTE}-reality-client.json"
+            emit_kv REALITY_CONFIG "$DEST/xray/${REMOTE}-reality-client.json"
         fi
     } > "$DEST/channels/${ch}.env"
     echo "wrote channels/${ch}.env  (:${local_port} → ${SERVER}:${rport})"
 done
 
-# Reality client JSON (tier 5) — reuse ports from generated channel env
 local5="${PORT_BASE}5"
 # shellcheck disable=SC1090
 source "$DEST/channels/${REMOTE}-${local5}.env"
@@ -87,7 +93,6 @@ sed -e "s|@LOCAL_PORT@|${LOCAL_PORT}|g" \
     > "$DEST/xray/${REMOTE}-reality-client.json"
 echo "wrote xray/${REMOTE}-reality-client.json"
 
-# Persist effective REMOTE/PORT_BASE for ~/.ss Makefile
 cat > "$DEST/.env" <<EOF
 REMOTE=$REMOTE
 PORT_BASE=$PORT_BASE

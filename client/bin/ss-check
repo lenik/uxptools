@@ -1,0 +1,47 @@
+#!/bin/bash
+# Real-traffic SOCKS check. Exit 0 + print "ok" if usable; else "fail" / exit 1.
+# Usage: ss-check PORT
+#        ss-check -c CHANNEL   (reads LOCAL_PORT from ~/.ss/channels/CHANNEL.env)
+set -euo pipefail
+
+SS_HOME="${SS_HOME:-$HOME/.ss}"
+PROBE_URL="${SS_PROBE_URL:-https://www.gstatic.com/generate_204}"
+PROBE_TIMEOUT="${SS_PROBE_TIMEOUT:-8}"
+
+strip_quotes() {
+    local v="$1"
+    if [[ "$v" == \"*\" && "$v" == *\" ]]; then
+        v="${v#\"}"; v="${v%\"}"
+    elif [[ "$v" == \'*\' && "$v" == *\' ]]; then
+        v="${v#\'}"; v="${v%\'}"
+    fi
+    printf '%s' "$v"
+}
+
+port=""
+if [[ "${1:-}" == "-c" ]]; then
+    ch="${2:?channel}"
+    envf="$SS_HOME/channels/${ch}.env"
+    [[ -f "$envf" ]] || { echo fail; exit 1; }
+    port=$(grep -E '^LOCAL_PORT=' "$envf" | head -1 | cut -d= -f2-)
+    port=$(strip_quotes "$port")
+elif [[ -n "${1:-}" ]]; then
+    port="$1"
+else
+    echo "usage: ss-check PORT | ss-check -c CHANNEL" >&2
+    exit 2
+fi
+
+[[ -n "$port" ]] || { echo fail; exit 1; }
+
+code=$(curl -sS --max-time "$PROBE_TIMEOUT" \
+    -x "socks5h://127.0.0.1:${port}" \
+    -o /dev/null -w '%{http_code}' \
+    "$PROBE_URL" 2>/dev/null || printf '000')
+
+if [[ "$code" =~ ^[23] ]]; then
+    echo ok
+    exit 0
+fi
+echo fail
+exit 1

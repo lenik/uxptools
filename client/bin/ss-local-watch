@@ -6,12 +6,11 @@ set -uo pipefail
 
 SS_HOME="${SS_HOME:-$HOME/.ss}"
 CHAN_DIR="${SS_HOME}/channels"
-PROBE_URL="${SS_PROBE_URL:-https://www.gstatic.com/generate_204}"
-PROBE_TIMEOUT="${SS_PROBE_TIMEOUT:-8}"
 HEALTHY_INTERVAL="${SS_HEALTHY_INTERVAL:-60}"   # seconds between probes when OK
 BACKOFF_INIT="${SS_BACKOFF_INIT:-15}"           # first wait after a failed restart
 BACKOFF_MAX="${SS_BACKOFF_MAX:-600}"            # 10 minutes
 TICK="${SS_WATCH_TICK:-5}"                      # main loop tick
+SS_CHECK="${SS_CHECK:-$SS_HOME/bin/ss-check}"
 
 # Load defaults from installed .env without clobbering shell
 if [[ -f "$SS_HOME/.env" ]]; then
@@ -40,31 +39,24 @@ list_channels() {
 }
 
 load_local_port() {
-    local ch="$1" envf="$CHAN_DIR/${ch}.env"
+    local ch="$1" envf="$CHAN_DIR/${ch}.env" line
     [[ -f "$envf" ]] || return 1
-    LOCAL_PORT=$(
-        set -a
-        # shellcheck disable=SC1090
-        source "$envf"
-        set +a
-        printf '%s' "${LOCAL_PORT:-}"
-    )
+    line=$(grep -E '^LOCAL_PORT=' "$envf" | head -1 | cut -d= -f2- || true)
+    line="${line#\"}"; line="${line%\"}"
+    LOCAL_PORT="$line"
     [[ -n "$LOCAL_PORT" ]]
 }
 
 probe() {
-    local port="$1" code
-    code=$(curl -sS --max-time "$PROBE_TIMEOUT" \
-        -x "socks5h://127.0.0.1:${port}" \
-        -o /dev/null -w '%{http_code}' \
-        "$PROBE_URL" 2>/dev/null || printf '000')
-    [[ "$code" =~ ^[23] ]]
+    local port="$1"
+    [[ -x "$SS_CHECK" ]] || return 1
+    "$SS_CHECK" "$port" >/dev/null 2>&1
 }
 
 declare -A BACKOFF=()
 declare -A NEXT=()
 
-log "watch start home=$SS_HOME prefix=${PREFIX}* probe=$PROBE_URL healthy=${HEALTHY_INTERVAL}s backoff=${BACKOFF_INIT}..${BACKOFF_MAX}s"
+log "watch start home=$SS_HOME prefix=${PREFIX}* check=$SS_CHECK healthy=${HEALTHY_INTERVAL}s backoff=${BACKOFF_INIT}..${BACKOFF_MAX}s"
 
 while true; do
     now=$(date +%s)
