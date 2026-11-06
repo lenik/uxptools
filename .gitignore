@@ -2,6 +2,7 @@ vendor/xray
 vendor/ss-v2ray-plugin
 vendor/*.zip
 **/log/
-**/run/
+**/.run/
+instance/*/.env
 *.pyc
 __pycache__/
