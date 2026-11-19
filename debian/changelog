@@ -1,10 +1,27 @@
 uxptools (1.1.1) unstable; urgency=medium
 
-  * Console: per-tier PID/process/requests/traffic; logs dialog; deploy
-    progress stream with ETA; Ports JSON hardening; click-to-expand nav.
-  * Local tiers 6–10: render xray clients and start them in uxplocal image.
+  * Web console shell: fixed rail + scrollable stage; theme/locale switchers
+    in the rail footer; remove empty top bar and the web/api port footer;
+    expand Monitor/Diagnose instance lists only when clicked.
+  * Brand mark: multi-lane → single egress icon matching uxp proxy/router
+    semantics (replaces the flat gradient square).
+  * Nav: Ports page kept, menu moved after Diagnose.
+  * Monitor/Diagnose: card + sortable table views; About page with debian
+    changelog history; Tier1-style locale catalog (en + fr/it/de/es/zh/ja/ko/ar).
+  * Per-tier metrics on local and server reports: PID, process name, active
+    requests/connections, RX/TX (ss + /proc, with docker host-network fallback).
+  * Local tiers 6–10: render xray-t{N}.json clients; uxplocal image entrypoint
+    starts them; sync live instance tier envs and bring channels up.
+  * Logs: create missing instance log/ instead of ENOENT; show files in a
+    modal dialog from Monitor detail / Diagnose.
+  * Ports API: refuse HTML error bodies; edits apply to live instances under
+    INSTANCE_ROOT only (uxplocal.*/conf/tiers, uxpserv.*) — never rewrite
+    repo template/ unless --sync-template is passed.
+  * Deploy/Undeploy: SSE progress dialog with verbose lines, percent, and ETA.
+  * Probe: SSE progress dialog with per-target OK/FAIL lines and ETA while
+    multi-proxy multi-site probes run.
 
- -- Lenik (谢继雷) <lenik@bodz.net>  Thu, 19 Nov 2026 22:30:00 +0800
+ -- Lenik (谢继雷) <lenik@bodz.net>  Thu, 19 Nov 2026 22:40:00 +0800
 
 uxptools (1.1.0) unstable; urgency=medium
 
