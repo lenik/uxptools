@@ -224,7 +224,10 @@ export type PortConfig = {
   formula?: string;
   tiers: ServerTierPort[];
   locals: LocalPortRow[];
+  servers?: Array<{ name: string; mode?: string | null; path?: string }>;
   ports_file?: string;
+  instance_root?: string;
+  edits_template?: boolean;
 };
 
 export type SetServerPortResult = {
@@ -283,11 +286,9 @@ export type StreamHandlers = {
   onDone?: (d: { ok: boolean; code: number; elapsedMs: number; pct: number }) => void;
 };
 
-async function postStream(
-  url: string,
-  body: unknown,
-  handlers: StreamHandlers,
-): Promise<{ ok: boolean; code: number }> {
+type SseHandler = (event: string, data: unknown) => void;
+
+async function readSse(url: string, body: unknown, onEvent: SseHandler): Promise<void> {
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -300,7 +301,6 @@ async function postStream(
   const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
-  let result = { ok: false, code: 1 };
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -316,24 +316,38 @@ async function postStream(
         else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
       }
       if (!dataLines.length) continue;
-      let data: unknown;
       try {
-        data = JSON.parse(dataLines.join("\n"));
+        onEvent(event, JSON.parse(dataLines.join("\n")));
       } catch {
-        continue;
-      }
-      if (event === "start") handlers.onStart?.(data as never);
-      else if (event === "line") handlers.onLine?.(data as never);
-      else if (event === "progress") handlers.onProgress?.(data as never);
-      else if (event === "done") {
-        const d = data as { ok: boolean; code: number; elapsedMs: number; pct: number };
-        result = { ok: d.ok, code: d.code };
-        handlers.onDone?.(d);
+        /* ignore partial */
       }
     }
   }
+}
+
+async function postStream(
+  url: string,
+  body: unknown,
+  handlers: StreamHandlers,
+): Promise<{ ok: boolean; code: number }> {
+  let result = { ok: false, code: 1 };
+  await readSse(url, body, (event, data) => {
+    if (event === "start") handlers.onStart?.(data as never);
+    else if (event === "line") handlers.onLine?.(data as never);
+    else if (event === "progress") handlers.onProgress?.(data as never);
+    else if (event === "done") {
+      const d = data as { ok: boolean; code: number; elapsedMs: number; pct: number };
+      result = { ok: d.ok, code: d.code };
+      handlers.onDone?.(d);
+    }
+  });
   return result;
 }
+
+export type ProbeStreamHandlers = StreamHandlers & {
+  onRow?: (d: ProbeRow & { done?: number; total?: number }) => void;
+  onSummary?: (d: ProbeResult) => void;
+};
 
 export const api = {
   health: () => get<{ ok: boolean }>("/api/health"),
@@ -353,6 +367,25 @@ export const api = {
   nft: (name: string, action: string) =>
     post<OpResult>(`/api/nft/${encodeURIComponent(name)}/${action}`),
   probe: (code: string) => post<ProbeResult>(`/api/probe/${encodeURIComponent(code)}`),
+  probeStream: async (code: string, handlers: ProbeStreamHandlers) => {
+    let result: ProbeResult | null = null;
+    let ok = false;
+    await readSse(`/api/probe/${encodeURIComponent(code)}?stream=1`, { stream: true }, (event, data) => {
+      if (event === "start") handlers.onStart?.(data as never);
+      else if (event === "line") handlers.onLine?.(data as never);
+      else if (event === "row") handlers.onRow?.(data as never);
+      else if (event === "progress") handlers.onProgress?.(data as never);
+      else if (event === "summary") {
+        result = data as ProbeResult;
+        handlers.onSummary?.(result);
+      } else if (event === "done") {
+        const d = data as { ok: boolean; code: number; elapsedMs: number; pct: number };
+        ok = d.ok;
+        handlers.onDone?.(d);
+      }
+    });
+    return { ok, result };
+  },
   ports: () => get<PortConfig>("/api/ports"),
   setServerPort: (
     tier: number,

@@ -47,7 +47,9 @@ export default function PortsPage() {
       setMsg(
         `Tier ${t.tier} → :${r.remote_port}` +
           (r.backend_port ? ` (backend :${r.backend_port})` : "") +
-          (r.updated?.length ? ` · synced ${r.updated.join(", ")}` : " · locals synced"),
+          (r.updated?.length
+            ? ` · instances ${r.updated.join(", ")}`
+            : " · no instance files changed"),
       );
       await refresh();
     } catch (e) {
@@ -81,8 +83,10 @@ export default function PortsPage() {
             Ports
           </h1>
           <p>
-            Server listen ports and local SOCKS bases. Changing a server port updates local{" "}
-            <span className="mono">REMOTE_PORT</span> configs.
+            Edits write live instances under{" "}
+            <span className="mono">{cfg?.instance_root || "/home/instance"}</span> only
+            (uxplocal / uxpserv) — not <span className="mono">template/</span>. Saving a server
+            port updates each local <span className="mono">REMOTE_PORT</span> and re-renders.
             {cfg?.formula ? ` Formula default: ${cfg.formula}.` : null}
           </p>
         </div>
@@ -105,7 +109,14 @@ export default function PortsPage() {
       <section className="panel">
         <h2>Server ports</h2>
         <p className="panel-lead">
-          Tier 4 public front stays :443 unless overridden; backend is the nginx→ss listen.
+          Applied to live{" "}
+          <span className="mono">
+            {cfg?.servers?.length
+              ? cfg.servers.map((s) => s.name).join(", ")
+              : "uxpserv.* (when present)"}
+          </span>{" "}
+          and synced into each uxplocal tier env. Tier 4 public front stays :443 unless
+          overridden; backend is the nginx→ss listen.
         </p>
         <div className="table-wrap">
           <table className="data">

@@ -83,29 +83,53 @@ def get_port_config(*, root: Path | str | None = None) -> dict[str, Any]:
         )
 
     locals_out = []
+    servers_out = []
     if root.is_dir():
         for p in sorted(root.iterdir()):
-            if not p.is_dir() or not p.name.startswith(LOCAL_PREFIX):
+            if not p.is_dir():
                 continue
-            env = load_env(p / ".env")
-            pb = env.get("PORT_BASE") or ""
-            socks = [local_port(pb, t) for t in range(1, TIER_COUNT + 1)] if pb else []
-            locals_out.append(
-                {
-                    "name": p.name,
-                    "port_base": pb,
-                    "router_port": router_port(pb) if pb else None,
-                    "socks_ports": socks,
-                    "remote": env.get("REMOTE"),
-                    "remote_ip": env.get("REMOTE_IP"),
-                }
-            )
+            if p.name.startswith(LOCAL_PREFIX):
+                env = load_env(p / ".env")
+                pb = env.get("PORT_BASE") or ""
+                socks = [local_port(pb, t) for t in range(1, TIER_COUNT + 1)] if pb else []
+                remotes = {}
+                for t in range(1, TIER_COUNT + 1):
+                    envf = p / "conf" / "tiers" / f"{t}.env"
+                    if not envf.is_file():
+                        continue
+                    te = load_env(envf)
+                    if "REMOTE_PORT" in te:
+                        remotes[str(t)] = int(te["REMOTE_PORT"])
+                locals_out.append(
+                    {
+                        "name": p.name,
+                        "port_base": pb,
+                        "router_port": router_port(pb) if pb else None,
+                        "socks_ports": socks,
+                        "remote": env.get("REMOTE"),
+                        "remote_ip": env.get("REMOTE_IP"),
+                        "remote_ports": remotes,
+                        "path": str(p),
+                    }
+                )
+            elif p.name.startswith(SERV_PREFIX):
+                env = load_env(p / ".env")
+                servers_out.append(
+                    {
+                        "name": p.name,
+                        "mode": env.get("MODE"),
+                        "path": str(p),
+                    }
+                )
 
     return {
         "formula": "10000 + 527 * tier",
         "tiers": tiers,
         "locals": locals_out,
+        "servers": servers_out,
         "ports_file": str(_ports_path(root)),
+        "instance_root": str(root),
+        "edits_template": False,
     }
 
 
@@ -116,9 +140,13 @@ def set_server_tier_port(
     backend_port: int | None = None,
     root: Path | str | None = None,
     sync_locals: bool = True,
-    sync_template: bool = True,
+    sync_template: bool = False,
 ) -> dict[str, Any]:
-    """Change a server-side tier listen port and sync local REMOTE_PORT configs."""
+    """Change a server-side tier listen port and sync live instance configs.
+
+    Writes under INSTANCE_ROOT only (uxplocal.*/conf/tiers, uxpserv.*).
+    Template trees are left untouched unless sync_template=True.
+    """
     if tier < 1 or tier > TIER_COUNT:
         raise ValueError(f"tier must be 1..{TIER_COUNT}")
     root = Path(root or INSTANCE_ROOT_DEFAULT)
@@ -135,6 +163,7 @@ def set_server_tier_port(
     new_backend = effective_backend_port(tier, root)
     updated: list[str] = []
 
+    # Opt-in only — Ports UI / default CLI never rewrite template/
     if sync_template:
         updated.extend(_apply_to_template(tier, new_remote, new_backend))
 
@@ -156,6 +185,7 @@ def set_server_tier_port(
         "remote_port": new_remote,
         "backend_port": new_backend,
         "updated": updated,
+        "scope": "instances",
     }
 
 

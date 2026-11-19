@@ -16,11 +16,16 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("get", help="print full port config as JSON")
 
-    s = sub.add_parser("set-server", help="set server tier listen port (syncs locals)")
+    s = sub.add_parser("set-server", help="set server tier listen port (syncs live instances)")
     s.add_argument("tier", type=int)
     s.add_argument("--port", type=int, required=True, help="remote listen / public port")
     s.add_argument("--backend-port", type=int, default=None, help="tier4 backend only")
-    s.add_argument("--no-sync", action="store_true")
+    s.add_argument("--no-sync", action="store_true", help="only write uxp-ports.json")
+    s.add_argument(
+        "--sync-template",
+        action="store_true",
+        help="also rewrite repo template/ (off by default)",
+    )
 
     loc = sub.add_parser("set-local", help="set PORT_BASE for a uxplocal instance")
     loc.add_argument("name")
@@ -38,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
             backend_port=args.backend_port,
             root=args.root,
             sync_locals=not args.no_sync,
+            sync_template=bool(args.sync_template),
         )
         print(json.dumps(out, indent=2))
         return 0

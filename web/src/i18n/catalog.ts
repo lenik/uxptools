@@ -98,7 +98,7 @@ const EN = {
 
   "ports.title": "Ports",
   "ports.sub":
-    "Server listen ports and local SOCKS bases. Changing a server port updates local REMOTE_PORT configs.",
+    "Edit live instance ports under /home/instance (not template/). Server saves sync REMOTE_PORT into each uxplocal.",
   "ports.server": "Server ports",
   "ports.local": "Local PORT_BASE",
   "ports.formula": "Formula default: {formula}.",
@@ -180,7 +180,7 @@ const ZH_CN: Dict = {
   "diag.deployed": "已部署",
   "diag.notDeployed": "未检测到",
   "ports.title": "端口",
-  "ports.sub": "服务器监听端口与本地 SOCKS 基址。修改服务器端口会同步更新本地 REMOTE_PORT。",
+  "ports.sub": "编辑 /home/instance 下的实际实例端口（不改 template/）。保存服务器端口会同步各 uxplocal 的 REMOTE_PORT。",
   "ports.server": "服务器端口",
   "ports.local": "本地 PORT_BASE",
   "ports.formula": "默认公式：{formula}。",
