@@ -110,22 +110,29 @@ async function probeOne(port, target) {
 
 /**
  * @param {Array<{kind:string,port:number,tier?:number}>} proxies
+ * @param {typeof PROBE_TARGETS} [targets]
+ * @param {{ onRow?: (row: object, done: number, total: number) => void }} [opts]
  */
-export async function probeAll(proxies, targets = PROBE_TARGETS) {
+export async function probeAll(proxies, targets = PROBE_TARGETS, opts = {}) {
   const jobs = [];
   for (const proxy of proxies) {
     for (const target of targets) {
       jobs.push({ proxy, target });
     }
   }
+  const total = jobs.length;
+  let done = 0;
   const rows = await mapPool(jobs, CONCURRENCY, async ({ proxy, target }) => {
     const r = await probeOne(proxy.port, target);
-    return {
+    const row = {
       kind: proxy.kind,
       tier: proxy.tier ?? null,
       port: proxy.port,
       ...r,
     };
+    done += 1;
+    if (opts.onRow) opts.onRow(row, done, total);
+    return row;
   });
   const ok = rows.filter((r) => r.ok).length;
   return {

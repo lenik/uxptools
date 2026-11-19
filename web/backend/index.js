@@ -440,6 +440,7 @@ app.post("/api/ports/local/:name", async (req, res) => {
 });
 
 app.post("/api/probe/:code", async (req, res) => {
+  const stream = req.query.stream === "1" || req.body?.stream;
   const st = await run(uxpBin("uxpmon"), [req.params.code, "--json", "--no-probe", "--root", INSTANCE_ROOT]);
   let info;
   try {
@@ -458,16 +459,73 @@ app.post("/api/probe/:code", async (req, res) => {
   ].filter(Boolean);
 
   if (!proxies.length) {
-    return res.json({
+    const empty = {
       name: info.name,
       results: [],
       summary: { total: 0, ok: 0, fail: 0, okRate: 0 },
       ok: false,
       error: "no listening SOCKS channels",
+    };
+    if (!stream) return res.json(empty);
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
     });
+    res.write(`event: summary\ndata: ${JSON.stringify(empty)}\n\n`);
+    res.write(`event: done\ndata: ${JSON.stringify({ ok: false, code: 1, elapsedMs: 0, pct: 100 })}\n\n`);
+    return res.end();
   }
 
+  const started = Date.now();
+  const estSeconds = Math.max(20, Math.ceil((proxies.length * 20 * 3 * 8) / 16 / 1000) * 12);
+
   try {
+    if (stream) {
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      });
+      const send = (event, data) => {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      send("start", {
+        label: "probe",
+        name: info.name,
+        proxies: proxies.length,
+        estSeconds,
+        startedAt: started,
+      });
+      const probed = await probeAll(proxies, undefined, {
+        onRow: (row, done, total) => {
+          const elapsedMs = Date.now() - started;
+          const pct = Math.min(99, Math.round((done / total) * 100));
+          const etaMs = done ? Math.max(0, (elapsedMs / done) * (total - done)) : estSeconds * 1000;
+          send("row", { ...row, done, total });
+          send("line", {
+            channel: row.ok ? "stdout" : "stderr",
+            text: `${row.kind} → ${row.label} ${row.ok ? "OK" : "FAIL"} ${row.latencyMs != null ? `${row.latencyMs}ms` : "—"} loss=${row.packetLoss}% [${done}/${total}]`,
+            elapsedMs,
+          });
+          send("progress", { elapsedMs, etaMs, estSeconds, pct, done, total });
+        },
+      });
+      const payload = {
+        name: info.name,
+        ...probed,
+        ok: probed.summary.ok > 0,
+      };
+      send("summary", payload);
+      send("done", {
+        ok: payload.ok,
+        code: payload.ok ? 0 : 1,
+        elapsedMs: Date.now() - started,
+        pct: 100,
+      });
+      return res.end();
+    }
+
     const probed = await probeAll(proxies);
     res.json({
       name: info.name,
@@ -475,7 +533,14 @@ app.post("/api/probe/:code", async (req, res) => {
       ok: probed.summary.ok > 0,
     });
   } catch (e) {
-    res.status(500).json({ error: String(e) });
+    if (stream && !res.headersSent) {
+      res.status(500).json({ error: String(e) });
+    } else if (stream) {
+      res.write(`event: done\ndata: ${JSON.stringify({ ok: false, code: 1, error: String(e) })}\n\n`);
+      res.end();
+    } else {
+      res.status(500).json({ error: String(e) });
+    }
   }
 });
 

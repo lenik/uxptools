@@ -20,6 +20,7 @@ import {
 import ChannelTable from "../components/ChannelTable";
 import LogDialog from "../components/LogDialog";
 import OpBar from "../components/OpBar";
+import ProgressDialog, { type ProgressLine } from "../components/ProgressDialog";
 import ProbeTable from "../components/ProbeTable";
 import StatusBadge from "../components/StatusBadge";
 import TierDots from "../components/TierDots";
@@ -34,10 +35,69 @@ export default function LocalDetailPage() {
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [logs, setLogs] = useState<LogsResult | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [probeOpen, setProbeOpen] = useState(false);
+  const [probeLines, setProbeLines] = useState<ProgressLine[]>([]);
+  const [probePct, setProbePct] = useState(0);
+  const [probeEta, setProbeEta] = useState<number | null>(null);
+  const [probeElapsed, setProbeElapsed] = useState(0);
+  const [probeDone, setProbeDone] = useState(false);
+  const [probeOk, setProbeOk] = useState<boolean | null>(null);
   const [opMsg, setOpMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const probeOnce = useRef(params.get("probe") === "1");
+
+  async function runProbe() {
+    setBusy(true);
+    setErr(null);
+    setOpMsg(null);
+    setLogs(null);
+    setProbeLines([]);
+    setProbePct(1);
+    setProbeEta(null);
+    setProbeElapsed(0);
+    setProbeDone(false);
+    setProbeOk(null);
+    setProbeOpen(true);
+    try {
+      const box: { summary: ProbeResult | null } = { summary: null };
+      const { ok } = await api.probeStream(code, {
+        onLine: (d) => setProbeLines((prev) => [...prev, d]),
+        onProgress: (d) => {
+          setProbePct(d.pct);
+          setProbeEta(d.etaMs);
+          setProbeElapsed(d.elapsedMs);
+        },
+        onSummary: (d) => {
+          box.summary = d;
+          setProbe(d);
+        },
+        onDone: (d) => {
+          setProbeDone(true);
+          setProbeOk(d.ok);
+          setProbePct(100);
+          setProbeElapsed(d.elapsedMs);
+          setProbeEta(0);
+        },
+      });
+      const summary = box.summary;
+      if (summary?.error) {
+        setOpMsg(`Probe: ${summary.error}`);
+      } else if (summary?.summary) {
+        setOpMsg(
+          `Probe: ${summary.summary.ok}/${summary.summary.total} ok (${summary.summary.okRate ?? 0}%)`,
+        );
+      } else {
+        setOpMsg(ok ? "Probe OK" : "Probe finished with failures");
+      }
+    } catch (e) {
+      setProbeDone(true);
+      setProbeOk(false);
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const refresh = useCallback(async () => {
     if (!code) return;
@@ -66,14 +126,8 @@ export default function LocalDetailPage() {
     setErr(null);
     try {
       if (action === "probe") {
-        const r = await api.probe(code);
-        setProbe(r);
-        setLogs(null);
-        setOpMsg(
-          r.error
-            ? `Probe: ${r.error}`
-            : `Probe: ${r.summary?.ok}/${r.summary?.total} ok (${r.summary?.okRate ?? 0}%)`,
-        );
+        await runProbe();
+        return;
       } else if (action === "logs") {
         const r = (await api.life(data.name, "logs")) as LogsResult;
         setLogs(r);
@@ -109,23 +163,8 @@ export default function LocalDetailPage() {
     if (!probeOnce.current || !data || busy) return;
     probeOnce.current = false;
     setParams({}, { replace: true });
-    void (async () => {
-      setBusy(true);
-      try {
-        const r = await api.probe(code);
-        setProbe(r);
-        setOpMsg(
-          r.error
-            ? `Probe: ${r.error}`
-            : `Probe: ${r.summary?.ok}/${r.summary?.total} ok (${r.summary?.okRate ?? 0}%)`,
-        );
-      } catch (e) {
-        setErr(String(e));
-      } finally {
-        setBusy(false);
-      }
-    })();
-  }, [data?.name, busy, code, setParams]);
+    void runProbe();
+  }, [data?.name, busy, code, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ok = !!data?.health?.ok;
   const complete = !!data?.health?.complete;
@@ -317,6 +356,18 @@ export default function LocalDetailPage() {
             subtitle={data.path}
             files={logs?.files || []}
             onClose={() => setLogsOpen(false)}
+          />
+          <ProgressDialog
+            open={probeOpen}
+            title={`Probe ${name}`}
+            subtitle="SOCKS latency / packet loss across listening tiers"
+            lines={probeLines}
+            pct={probePct}
+            etaMs={probeEta}
+            elapsedMs={probeElapsed}
+            done={probeDone}
+            ok={probeOk}
+            onClose={() => setProbeOpen(false)}
           />
 
           <details className="section fold runtime-fold">
