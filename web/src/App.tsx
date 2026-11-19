@@ -21,8 +21,8 @@ export default function App() {
   const loc = useLocation();
   const [locals, setLocals] = useState<LocalSummary[]>([]);
   const [remotes, setRemotes] = useState<KnownRemote[]>([]);
-  const [monitorOpen, setMonitorOpen] = useState(() => loc.pathname === "/" || loc.pathname.startsWith("/local/"));
-  const [diagOpen, setDiagOpen] = useState(() => loc.pathname.startsWith("/diag"));
+  const [monitorOpen, setMonitorOpen] = useState(false);
+  const [diagOpen, setDiagOpen] = useState(false);
 
   useEffect(() => {
     void api.instances().then((i) => {
@@ -30,12 +30,6 @@ export default function App() {
       setRemotes(Array.isArray(i.remotes) ? i.remotes : []);
     });
   }, []);
-
-  // Auto-expand section when navigating into it; do not auto-collapse the other.
-  useEffect(() => {
-    if (loc.pathname === "/" || loc.pathname.startsWith("/local/")) setMonitorOpen(true);
-    if (loc.pathname.startsWith("/diag")) setDiagOpen(true);
-  }, [loc.pathname]);
 
   return (
     <div className="shell">
