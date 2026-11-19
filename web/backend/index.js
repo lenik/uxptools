@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseDebianChangelog } from "./changelog.js";
 import { adaptLocalReport, adaptServReport } from "./parse.js";
 import { probeAll } from "./probe.js";
 
@@ -34,6 +35,76 @@ function run(cmd, args, opts = {}) {
   });
 }
 
+function runStream(cmd, args, res, { label = "op", estSeconds = 90 } = {}) {
+  const env = {
+    ...process.env,
+    PYTHONPATH: ROOT,
+    UXP_REPO: ROOT,
+    PYTHONUNBUFFERED: "1",
+  };
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+  });
+  const started = Date.now();
+  const send = (event, data) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+  send("start", { label, estSeconds, startedAt: started });
+  const child = spawn(cmd, args, { env, cwd: ROOT });
+  const pushLines = (stream, channel) => {
+    let buf = "";
+    stream.on("data", (d) => {
+      buf += d.toString();
+      const parts = buf.split(/\r?\n/);
+      buf = parts.pop() || "";
+      for (const line of parts) {
+        send("line", { channel, text: line, elapsedMs: Date.now() - started });
+      }
+    });
+    stream.on("end", () => {
+      if (buf) send("line", { channel, text: buf, elapsedMs: Date.now() - started });
+    });
+  };
+  pushLines(child.stdout, "stdout");
+  pushLines(child.stderr, "stderr");
+  const tick = setInterval(() => {
+    const elapsed = Date.now() - started;
+    const etaMs = Math.max(0, estSeconds * 1000 - elapsed);
+    send("progress", {
+      elapsedMs: elapsed,
+      etaMs,
+      estSeconds,
+      pct: Math.min(95, Math.round((elapsed / (estSeconds * 1000)) * 100)),
+    });
+  }, 1000);
+  child.on("close", (code) => {
+    clearInterval(tick);
+    send("done", {
+      ok: code === 0,
+      code,
+      elapsedMs: Date.now() - started,
+      pct: 100,
+    });
+    res.end();
+  });
+  reqClose(res, () => {
+    clearInterval(tick);
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function reqClose(res, onClose) {
+  res.on("close", () => {
+    if (!res.writableEnded) onClose();
+  });
+}
+
 function uxpBin(name) {
   const local = path.join(BIN, name);
   if (fs.existsSync(local)) return local;
@@ -50,6 +121,102 @@ app.use(express.json({ limit: "2mb" }));
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, root: INSTANCE_ROOT, repo: ROOT });
+});
+
+app.get("/api/about", (_req, res) => {
+  let version = "0.0.0";
+  try {
+    const py = fs.readFileSync(path.join(ROOT, "pyproject.toml"), "utf8");
+    const m = py.match(/^\s*version\s*=\s*"([^"]+)"/m);
+    if (m) version = m[1];
+  } catch {
+    /* ignore */
+  }
+  let changelog = [];
+  try {
+    const raw = fs.readFileSync(path.join(ROOT, "debian/changelog"), "utf8");
+    changelog = parseDebianChangelog(raw);
+    if (!version && changelog[0]?.version) {
+      version = String(changelog[0].version).replace(/-.*$/, "");
+    }
+  } catch {
+    /* ignore */
+  }
+  res.json({
+    version,
+    repo: ROOT,
+    instanceRoot: INSTANCE_ROOT,
+    changelog,
+  });
+});
+
+function deployArgs(body, kind) {
+  const host = body?.host;
+  if (!host) return null;
+  if (kind === "deploy") {
+    const args = [
+      "--root",
+      INSTANCE_ROOT,
+      "deploy",
+      "serv",
+      "--host",
+      String(host),
+      "--suffix",
+      String(body?.suffix || "1"),
+      "--mode",
+      String(body?.mode || "bare"),
+    ];
+    if (body?.user) args.push("--user", String(body.user));
+    if (body?.port) args.push("--port", String(body.port));
+    if (body?.no_bootstrap) args.push("--no-bootstrap");
+    return args;
+  }
+  const args = [
+    "--root",
+    INSTANCE_ROOT,
+    "uninstall",
+    "serv",
+    "--host",
+    String(host),
+    "--suffix",
+    String(body?.suffix || "1"),
+    "--mode",
+    String(body?.mode || "bare"),
+  ];
+  if (body?.user) args.push("--user", String(body.user));
+  if (body?.port) args.push("--port", String(body.port));
+  if (body?.keep_files) args.push("--keep-files");
+  return args;
+}
+
+app.post("/api/deploy", async (req, res) => {
+  const args = deployArgs(req.body, "deploy");
+  if (!args) return res.status(400).json({ error: "host required" });
+  if (req.query.stream === "1" || req.body?.stream) {
+    return runStream(uxpBin("uxpinstall"), args, res, { label: "deploy", estSeconds: 120 });
+  }
+  const r = await run(uxpBin("uxpinstall"), args);
+  res.status(r.code === 0 ? 200 : 500).json({
+    ok: r.code === 0,
+    code: r.code,
+    out: r.out,
+    err: r.err,
+  });
+});
+
+app.post("/api/undeploy", async (req, res) => {
+  const args = deployArgs(req.body, "undeploy");
+  if (!args) return res.status(400).json({ error: "host required" });
+  if (req.query.stream === "1" || req.body?.stream) {
+    return runStream(uxpBin("uxpinstall"), args, res, { label: "undeploy", estSeconds: 60 });
+  }
+  const r = await run(uxpBin("uxpinstall"), args);
+  res.status(r.code === 0 ? 200 : 500).json({
+    ok: r.code === 0,
+    code: r.code,
+    out: r.out,
+    err: r.err,
+  });
 });
 
 app.get("/api/instances", async (_req, res) => {
@@ -160,25 +327,40 @@ app.post("/api/life/:name/:action", async (req, res) => {
     const logDir = path.join(INSTANCE_ROOT, name, "log");
     const files = [];
     try {
-      for (const f of fs.readdirSync(logDir)) {
-        const fp = path.join(logDir, f);
-        if (!fs.statSync(fp).isFile()) continue;
-        const content = fs.readFileSync(fp, "utf8").split(/\r?\n/).slice(-Number(tail)).join("\n");
-        files.push({ file: f, content });
-      }
-      const pr = path.join(logDir, "proxy-router");
-      if (fs.existsSync(pr)) {
-        for (const f of fs.readdirSync(pr)) {
-          const fp = path.join(pr, f);
-          if (!fs.statSync(fp).isFile()) continue;
+      fs.mkdirSync(logDir, { recursive: true });
+      if (fs.existsSync(logDir)) {
+        for (const f of fs.readdirSync(logDir)) {
+          const fp = path.join(logDir, f);
+          let st;
+          try {
+            st = fs.statSync(fp);
+          } catch {
+            continue;
+          }
+          if (!st.isFile()) continue;
           const content = fs.readFileSync(fp, "utf8").split(/\r?\n/).slice(-Number(tail)).join("\n");
-          files.push({ file: `proxy-router/${f}`, content });
+          files.push({ file: f, content });
+        }
+        const pr = path.join(logDir, "proxy-router");
+        if (fs.existsSync(pr)) {
+          for (const f of fs.readdirSync(pr)) {
+            const fp = path.join(pr, f);
+            let st;
+            try {
+              st = fs.statSync(fp);
+            } catch {
+              continue;
+            }
+            if (!st.isFile()) continue;
+            const content = fs.readFileSync(fp, "utf8").split(/\r?\n/).slice(-Number(tail)).join("\n");
+            files.push({ file: `proxy-router/${f}`, content });
+          }
         }
       }
     } catch (e) {
-      return res.status(500).json({ error: String(e) });
+      return res.status(500).json({ error: String(e), name, files: [] });
     }
-    return res.json({ name, files });
+    return res.json({ name, files, empty: files.length === 0 });
   }
   const r = await run(uxpBin("uxpinstall"), ["--root", INSTANCE_ROOT, action, name]);
   res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
