@@ -1,4 +1,12 @@
-uxptools (1.1.0-1) unstable; urgency=medium
+uxptools (1.1.1) unstable; urgency=medium
+
+  * Console: per-tier PID/process/requests/traffic; logs dialog; deploy
+    progress stream with ETA; Ports JSON hardening; click-to-expand nav.
+  * Local tiers 6–10: render xray clients and start them in uxplocal image.
+
+ -- Lenik (谢继雷) <lenik@bodz.net>  Thu, 19 Nov 2026 22:30:00 +0800
+
+uxptools (1.1.0) unstable; urgency=medium
 
   * Web Ports page: configure local PORT_BASE and server tier ports;
     server changes sync REMOTE_PORT into uxplocal instances.
@@ -7,10 +15,10 @@ uxptools (1.1.0-1) unstable; urgency=medium
   * Archive legacy client/server/mk/.env; drop checked-in instance/.
   * Harden bare-up (stale units, log ownership, Trojan certs, xray-extra).
 
- -- UXP Maintainers <uxp@localhost>  Thu, 19 Nov 2026 22:00:00 +0800
+ -- Lenik (谢继雷) <lenik@bodz.net>  Thu, 19 Nov 2026 22:00:00 +0800
 
-uxptools (1.0.0-1) unstable; urgency=medium
+uxptools (1.0.0) unstable; urgency=medium
 
   * Initial uxptools product packaging.
 
- -- UXP Maintainers <uxp@localhost>  Thu, 19 Nov 2026 18:00:00 +0800
+ -- Lenik (谢继雷) <lenik@bodz.net>  Thu, 19 Nov 2026 18:00:00 +0800
