@@ -69,6 +69,14 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(life)
         sp.add_argument("name")
 
+    sp = sub.add_parser("channel", help="start/stop one tier (local SOCKS or server listen) or smart router")
+    sp.add_argument("action", choices=["up", "down"])
+    sp.add_argument("name", help="uxplocal.N or uxpserv.N")
+    sp.add_argument("--tier", type=int, default=None)
+    sp.add_argument("--router", action="store_true")
+    sp.add_argument("--host", help="SSH host for remote uxpserv channel control")
+    sp.add_argument("--user", help="SSH user for remote channel control")
+
     sp = sub.add_parser("deploy", help="deploy uxpserv to remote")
     sp.add_argument("role", nargs="?", default="serv", choices=["serv"])
     sp.add_argument("--host")
@@ -220,6 +228,29 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if cmd == "logs":
             return ops.logs(path, follow=True)
+
+    if cmd == "channel":
+        import json
+
+        from uxp.lifecycle.channel import channel_down, channel_up
+
+        path = _path(root, args.name)
+        try:
+            kwargs = {
+                "tier": args.tier,
+                "router": bool(args.router),
+                "host": getattr(args, "host", None),
+                "user": getattr(args, "user", None),
+            }
+            if args.action == "up":
+                out = channel_up(path, **kwargs)
+            else:
+                out = channel_down(path, **kwargs)
+        except Exception as e:
+            print(json.dumps({"ok": False, "error": str(e)}))
+            return 1
+        print(json.dumps(out, indent=2))
+        return 0 if out.get("ok") else 1
 
     if cmd == "bootstrap":
         from uxp.deploy.ssh import SSHTarget

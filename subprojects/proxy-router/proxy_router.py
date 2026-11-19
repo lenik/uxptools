@@ -63,23 +63,39 @@ class Router:
             f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
     async def check_one(self, b: Backend) -> None:
+        """Mark backend healthy only if SOCKS5 CONNECT to 1.1.1.1:443 succeeds.
+
+        A listen-only check is not enough: ss-local/xray can accept locally while
+        the remote tier is firewalled/dead, which made the router stick on
+        high-priority but unusable backends.
+        """
         t0 = time.time()
         ok = False
+        writer = None
         try:
             fut = asyncio.open_connection(b.host, b.port)
             reader, writer = await asyncio.wait_for(fut, timeout=3.0)
-            # SOCKS5 greeting
+            # SOCKS5 greeting (no auth)
             writer.write(b"\x05\x01\x00")
             await writer.drain()
             resp = await asyncio.wait_for(reader.readexactly(2), timeout=3.0)
-            ok = resp == b"\x05\x00"
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:
-                pass
+            if resp != b"\x05\x00":
+                raise RuntimeError("socks auth rejected")
+            # CONNECT 1.1.1.1:443 — verifies the remote path, not just local listen
+            req = b"\x05\x01\x00\x01" + socket.inet_aton("1.1.1.1") + struct.pack("!H", 443)
+            writer.write(req)
+            await writer.drain()
+            reply = await asyncio.wait_for(reader.readexactly(10), timeout=5.0)
+            ok = len(reply) >= 2 and reply[1] == 0
         except Exception:
             ok = False
+        finally:
+            if writer is not None:
+                try:
+                    writer.close()
+                    await writer.wait_closed()
+                except Exception:
+                    pass
         b.last_check = time.time()
         b.ok = ok
         if ok:

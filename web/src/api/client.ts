@@ -251,19 +251,25 @@ export type SetLocalPortResult = {
 async function parseJson<T>(r: Response): Promise<T> {
   const ct = r.headers.get("content-type") || "";
   const text = await r.text();
-  if (!r.ok) {
-    throw new Error(text.slice(0, 400) || `HTTP ${r.status}`);
-  }
   if (!ct.includes("application/json") && text.trimStart().startsWith("<")) {
     throw new Error(
       `API returned HTML instead of JSON (is the backend on :2499 running?). HTTP ${r.status}`,
     );
   }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error(`Invalid JSON from ${r.url || "API"}: ${text.slice(0, 160)}`);
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      if (!r.ok) throw new Error(text.slice(0, 400) || `HTTP ${r.status}`);
+      throw new Error(`Invalid JSON from ${r.url || "API"}: ${text.slice(0, 160)}`);
+    }
   }
+  if (!r.ok) {
+    const o = parsed as { error?: string; err?: string; message?: string } | null;
+    throw new Error(o?.error || o?.err || o?.message || text.slice(0, 400) || `HTTP ${r.status}`);
+  }
+  return (parsed ?? {}) as T;
 }
 
 async function get<T>(url: string): Promise<T> {
@@ -364,6 +370,12 @@ export const api = {
   },
   life: (name: string, action: string) =>
     post<OpResult | LogsResult>(`/api/life/${encodeURIComponent(name)}/${action}`),
+  lifeChannel: (
+    name: string,
+    action: "up" | "down",
+    body: { tier?: number; router?: boolean; host?: string; user?: string },
+  ) =>
+    post<OpResult>(`/api/life/${encodeURIComponent(name)}/channel/${action}`, body),
   nft: (name: string, action: string) =>
     post<OpResult>(`/api/nft/${encodeURIComponent(name)}/${action}`),
   probe: (code: string) => post<ProbeResult>(`/api/probe/${encodeURIComponent(code)}`),
@@ -428,4 +440,56 @@ export const api = {
     },
     handlers: StreamHandlers,
   ) => postStream("/api/undeploy?stream=1", body, handlers),
+  omegaPreview: (body: { path?: string; remote?: string }) =>
+    post<OmegaPreview>("/api/tools/omega/preview", body),
+  omegaSave: (body: {
+    path?: string;
+    remote: string;
+    port_base: number;
+    tiers: number[];
+    router?: boolean;
+  }) => post<OmegaPatchResult>("/api/tools/omega/save", body),
+};
+
+export type OmegaPreview = {
+  path: string;
+  exists: boolean;
+  schema_version?: number;
+  fixed_profiles?: Array<{
+    key: string;
+    name: string;
+    port?: number;
+    scheme?: string;
+    host?: string;
+    color?: string;
+  }>;
+  related?: Array<{
+    key: string;
+    name: string;
+    port?: number;
+    scheme?: string;
+    host?: string;
+    color?: string;
+  }>;
+  remote?: string | null;
+  ok?: boolean;
+  err?: string;
+};
+
+export type OmegaPatchResult = {
+  path: string;
+  remote: string;
+  port_base: string;
+  router_port: number;
+  written: Array<{
+    name: string;
+    kind: string;
+    tier?: number | null;
+    port: number;
+    color?: string;
+    label?: string;
+  }>;
+  ok?: boolean;
+  err?: string;
+  error?: string;
 };

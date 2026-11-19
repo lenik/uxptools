@@ -174,21 +174,30 @@ fi
     )
     print(cp.stdout or "")
 
-    # GCP VPC firewall (best-effort) — host nft alone is not enough on GCE
+    # GCP VPC firewall (best-effort) — host nft alone is not enough on GCE.
+    # Always create-or-update so legacy rules (10527/20527/…/50527) get refreshed
+    # when the tier port layout changes.
+    from uxp.tiers import all_remote_ports
+
+    fw_ports = ",".join(f"tcp:{p}" for p in all_remote_ports(include_wss_front=True))
     gcp = run_ssh(
         target,
-        r"""
-if curl -s -H "Metadata-Flavor: Google" --connect-timeout 2 \
+        f"""
+if curl -s -H "Metadata-Flavor: Google" --connect-timeout 2 \\
     http://metadata.google.internal/computeMetadata/v1/project/project-id >/dev/null; then
   PROJECT=$(curl -s -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/project/project-id)
   if command -v gcloud >/dev/null; then
     gcloud config set project "$PROJECT" >/dev/null
-    if ! gcloud compute firewall-rules describe uxp-proxy-ports --project="$PROJECT" >/dev/null 2>&1; then
-      gcloud compute firewall-rules create uxp-proxy-ports \
-        --project="$PROJECT" --direction=INGRESS --priority=1000 --network=default \
-        --action=ALLOW \
-        --rules=tcp:10527,tcp:11054,tcp:11581,tcp:12108,tcp:12635,tcp:13162,tcp:13689,tcp:14216,tcp:14743,tcp:15270,tcp:443 \
-        --source-ranges=0.0.0.0/0 \
+    RULES="{fw_ports}"
+    if gcloud compute firewall-rules describe uxp-proxy-ports --project="$PROJECT" >/dev/null 2>&1; then
+      gcloud compute firewall-rules update uxp-proxy-ports \\
+        --project="$PROJECT" --allow="$RULES" || true
+    else
+      gcloud compute firewall-rules create uxp-proxy-ports \\
+        --project="$PROJECT" --direction=INGRESS --priority=1000 --network=default \\
+        --action=ALLOW \\
+        --rules="$RULES" \\
+        --source-ranges=0.0.0.0/0 \\
         --description="uxptools uxpserv proxy ports" || true
     fi
   fi

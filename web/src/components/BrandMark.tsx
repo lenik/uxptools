@@ -1,5 +1,6 @@
 /** Compact mark: multi-path lanes converging into one egress — uxp proxy semantics. */
 export default function BrandMark({ size = 28 }: { size?: number }) {
+  const gid = `uxp-mark-g-${size}`;
   return (
     <svg
       className="brand-mark"
@@ -10,12 +11,12 @@ export default function BrandMark({ size = 28 }: { size?: number }) {
       focusable="false"
     >
       <defs>
-        <linearGradient id="uxp-mark-g" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+        <linearGradient id={gid} x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="var(--primary)" />
           <stop offset="100%" stopColor="color-mix(in srgb, var(--primary) 35%, var(--accent))" />
         </linearGradient>
       </defs>
-      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="url(#uxp-mark-g)" />
+      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill={`url(#${gid})`} />
       {/* three inbound lanes */}
       <path
         d="M7 9.5 C12 9.5 14 16 18.5 16"

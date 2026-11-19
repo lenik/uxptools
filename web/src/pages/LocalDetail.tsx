@@ -159,6 +159,28 @@ export default function LocalDetailPage() {
     }
   }
 
+  async function toggleChannel(opts: { tier?: number; router?: boolean }, nextUp: boolean) {
+    if (!data) return;
+    const action = nextUp ? "up" : "down";
+    const label = opts.router ? "router" : `tier ${opts.tier}`;
+    setBusy(true);
+    setOpMsg(null);
+    setErr(null);
+    try {
+      const r = await api.lifeChannel(data.name, action, opts);
+      setOpMsg(
+        r.ok || r.code === 0
+          ? `${label} ${action} OK`
+          : `${label} ${action} failed\n${r.err || r.out || ""}`,
+      );
+      await refresh();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!probeOnce.current || !data || busy) return;
     probeOnce.current = false;
@@ -296,7 +318,11 @@ export default function LocalDetailPage() {
 
           <section className="section">
             <h2>Channels</h2>
-            <ChannelTable channels={data.channels || []} />
+            <ChannelTable
+              channels={data.channels || []}
+              busy={busy}
+              onToggle={(tier, nextUp) => void toggleChannel({ tier }, nextUp)}
+            />
           </section>
 
           <section className="section">
@@ -310,7 +336,17 @@ export default function LocalDetailPage() {
                 <div>
                   <dt>State</dt>
                   <dd>
-                    <StatusBadge state={data.router.listening ? "up" : "down"}>
+                    <StatusBadge
+                      state={data.router.listening ? "up" : "down"}
+                      toggle
+                      disabled={busy}
+                      title={
+                        data.router.listening ? "Click to stop router" : "Click to start router"
+                      }
+                      onClick={() =>
+                        void toggleChannel({ router: true }, !data.router?.listening)
+                      }
+                    >
                       {data.router.listening ? "UP" : "DOWN"}
                     </StatusBadge>
                   </dd>

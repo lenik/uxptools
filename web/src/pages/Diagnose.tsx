@@ -197,6 +197,34 @@ export default function DiagnosePage() {
     }
   }
 
+  async function togglePort(tier: number | null | undefined, nextUp: boolean) {
+    if (tier == null) {
+      setErr("This port has no tier mapping");
+      return;
+    }
+    const action = nextUp ? "up" : "down";
+    setBusy(true);
+    setErr(null);
+    setOpMsg(null);
+    try {
+      const r = await api.lifeChannel(name, action, {
+        tier,
+        host: host || routeHost || undefined,
+        user: user || undefined,
+      });
+      setOpMsg(
+        r.ok || r.code === 0
+          ? `tier ${tier} ${action} OK`
+          : `tier ${tier} ${action} failed\n${r.err || r.out || ""}`,
+      );
+      await run();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   type PortRow = NonNullable<ServStatus["ports"]>[number];
   const portCols: Column<PortRow>[] = [
     {
@@ -242,7 +270,26 @@ export default function DiagnosePage() {
       header: "State",
       sortValue: (p) => (p.listening ? 1 : 0),
       cell: (p) => (
-        <StatusBadge state={p.listening ? "up" : "down"}>
+        <StatusBadge
+          state={p.listening ? "up" : "down"}
+          toggle={p.tier != null}
+          disabled={busy || p.tier == null}
+          title={
+            p.tier == null
+              ? "No tier for this port"
+              : p.listening
+                ? "Click to stop tier"
+                : "Click to start tier"
+          }
+          onClick={
+            p.tier != null
+              ? () => {
+                  if (busy) return;
+                  void togglePort(p.tier, !p.listening);
+                }
+              : undefined
+          }
+        >
           {p.listening ? t("common.statusUp") : t("common.statusDown")}
         </StatusBadge>
       ),
@@ -368,7 +415,6 @@ export default function DiagnosePage() {
           </p>
         </div>
         <div className="toolbar">
-          {!routeHost && <ViewToggle value={view} onChange={changeView} />}
           <button className="btn primary" disabled={busy} onClick={() => void run()}>
             <RefreshCw size={14} aria-hidden />
             {t("common.run")}
@@ -415,10 +461,13 @@ export default function DiagnosePage() {
 
       {!routeHost && (
         <section className="section" style={{ borderTop: "none", paddingTop: 0 }}>
-          <h2>
-            <Server size={16} aria-hidden />
-            {t("diag.servers")}
-          </h2>
+          <div className="section-head">
+            <h2>
+              <Server size={16} aria-hidden />
+              {t("diag.servers")}
+            </h2>
+            <ViewToggle value={view} onChange={changeView} />
+          </div>
           {view === "table" ? (
             <SortableTable
               columns={remoteCols}

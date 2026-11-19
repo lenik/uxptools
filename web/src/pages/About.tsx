@@ -1,6 +1,7 @@
-import { History, Info } from "lucide-react";
+import { History, Mail, MapPin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type AboutInfo, type ChangelogEntry } from "../api/client";
+import BrandMark from "../components/BrandMark";
 import { useEscape } from "../hooks/useEscape";
 import { useLocale } from "../i18n/LocaleContext";
 
@@ -23,10 +24,7 @@ export default function AboutPage() {
     <div>
       <div className="page-head">
         <div>
-          <h1>
-            <Info size={26} aria-hidden />
-            {t("about.title")}
-          </h1>
+          <h1>{t("about.title")}</h1>
           <p>{t("about.sub")}</p>
         </div>
         <div className="toolbar">
@@ -39,21 +37,59 @@ export default function AboutPage() {
 
       {err && <div className="err">{err}</div>}
 
-      <section className="panel">
-        <dl className="about-dl">
-          <div>
-            <dt>{t("about.version")}</dt>
-            <dd className="mono">{info?.version || "…"}</dd>
-          </div>
-          <div>
-            <dt>{t("about.repo")}</dt>
-            <dd className="mono">{info?.repo || "—"}</dd>
-          </div>
-          <div>
-            <dt>{t("about.instanceRoot")}</dt>
-            <dd className="mono">{info?.instanceRoot || "—"}</dd>
-          </div>
-        </dl>
+      <div className="about-grid">
+        <section className="panel about-logo-card">
+          <BrandMark size={88} />
+          <div className="about-product">uxptools</div>
+          <div className="about-tagline">{t("about.tagline")}</div>
+        </section>
+
+        <section className="panel about-meta-card">
+          <dl className="about-dl">
+            <div>
+              <dt>{t("about.version")}</dt>
+              <dd className="mono">v{info?.version || "…"}</dd>
+            </div>
+            <div>
+              <dt>{t("about.authorName")}</dt>
+              <dd>Lenik (谢继雷)</dd>
+            </div>
+            <div>
+              <dt>
+                <Mail size={12} aria-hidden /> {t("about.email")}
+              </dt>
+              <dd>
+                <a className="mono" href="mailto:lenik@bodz.net">
+                  lenik@bodz.net
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <MapPin size={12} aria-hidden /> {t("about.org")}
+              </dt>
+              <dd>bodz.net</dd>
+            </div>
+            <div>
+              <dt>{t("about.repo")}</dt>
+              <dd className="mono">{info?.repo || "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("about.instanceRoot")}</dt>
+              <dd className="mono">{info?.instanceRoot || "—"}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <section className="about-copy">
+        <p className="about-desc">{t("about.desc")}</p>
+        <ul className="about-bullets">
+          <li>{t("about.bullet.config")}</li>
+          <li>{t("about.bullet.deploy")}</li>
+          <li>{t("about.bullet.monitor")}</li>
+          <li>{t("about.bullet.diagnose")}</li>
+        </ul>
       </section>
 
       {historyOpen && (

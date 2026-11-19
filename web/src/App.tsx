@@ -1,4 +1,4 @@
-import { Activity, Box, Cable, ChevronDown, Info, Server, Stethoscope } from "lucide-react";
+import { Activity, Box, Cable, Info, Server, Stethoscope, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api, type KnownRemote, type LocalSummary } from "./api/client";
@@ -11,6 +11,7 @@ import DiagnosePage from "./pages/Diagnose";
 import LocalDetailPage from "./pages/LocalDetail";
 import MonitorPage from "./pages/Monitor";
 import PortsPage from "./pages/Ports";
+import ToolsPage from "./pages/Tools";
 import "./styles/app.css";
 
 function localSubtitle(l: LocalSummary): string | null {
@@ -22,8 +23,9 @@ export default function App() {
   const loc = useLocation();
   const [locals, setLocals] = useState<LocalSummary[]>([]);
   const [remotes, setRemotes] = useState<KnownRemote[]>([]);
-  const [monitorOpen, setMonitorOpen] = useState(false);
-  const [diagOpen, setDiagOpen] = useState(false);
+
+  const monitorOpen = loc.pathname === "/" || loc.pathname.startsWith("/local/");
+  const diagOpen = loc.pathname.startsWith("/diag");
 
   useEffect(() => {
     void api.instances().then((i) => {
@@ -44,26 +46,16 @@ export default function App() {
         </div>
         <nav className="rail-nav">
           <div className="nav-section">
-            <div className="nav-row-head">
-              <NavLink
-                to="/"
-                end
-                className={({ isActive }) => `nav-main ${isActive || loc.pathname.startsWith("/local/") ? "active" : ""}`}
-                onClick={() => setMonitorOpen(true)}
-              >
-                <Activity size={16} aria-hidden />
-                {t("nav.monitor")}
-              </NavLink>
-              <button
-                type="button"
-                className={`nav-chevron ${monitorOpen ? "open" : ""}`}
-                aria-expanded={monitorOpen}
-                aria-label="Toggle locals"
-                onClick={() => setMonitorOpen((v) => !v)}
-              >
-                <ChevronDown size={14} aria-hidden />
-              </button>
-            </div>
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `nav-main ${isActive || loc.pathname.startsWith("/local/") ? "active" : ""}`
+              }
+            >
+              <Activity size={16} aria-hidden />
+              {t("nav.monitor")}
+            </NavLink>
             {monitorOpen && (
               <div className="nav-list">
                 {locals.map((l) => {
@@ -92,28 +84,16 @@ export default function App() {
           </div>
 
           <div className="nav-section">
-            <div className="nav-row-head">
-              <NavLink
-                to="/diag"
-                end
-                className={({ isActive }) =>
-                  `nav-main ${isActive || loc.pathname.startsWith("/diag/") ? "active" : ""}`
-                }
-                onClick={() => setDiagOpen(true)}
-              >
-                <Stethoscope size={16} aria-hidden />
-                {t("nav.diagnose")}
-              </NavLink>
-              <button
-                type="button"
-                className={`nav-chevron ${diagOpen ? "open" : ""}`}
-                aria-expanded={diagOpen}
-                aria-label="Toggle servers"
-                onClick={() => setDiagOpen((v) => !v)}
-              >
-                <ChevronDown size={14} aria-hidden />
-              </button>
-            </div>
+            <NavLink
+              to="/diag"
+              end
+              className={({ isActive }) =>
+                `nav-main ${isActive || loc.pathname.startsWith("/diag/") ? "active" : ""}`
+              }
+            >
+              <Stethoscope size={16} aria-hidden />
+              {t("nav.diagnose")}
+            </NavLink>
             {diagOpen && (
               <div className="nav-list">
                 {remotes.map((r) => {
@@ -149,6 +129,13 @@ export default function App() {
           </div>
 
           <div className="nav-section">
+            <NavLink to="/tools" className={({ isActive }) => (isActive ? "active" : "")}>
+              <Wrench size={16} aria-hidden />
+              {t("nav.tools")}
+            </NavLink>
+          </div>
+
+          <div className="nav-section">
             <NavLink to="/about" className={({ isActive }) => (isActive ? "active" : "")}>
               <Info size={16} aria-hidden />
               {t("nav.about")}
@@ -167,6 +154,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<MonitorPage />} />
             <Route path="/ports" element={<PortsPage />} />
+            <Route path="/tools" element={<ToolsPage />} />
             <Route path="/local/:name" element={<LocalDetailPage />} />
             <Route path="/diag" element={<DiagnosePage />} />
             <Route path="/diag/:host" element={<DiagnosePage />} />

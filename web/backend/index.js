@@ -316,6 +316,35 @@ app.get("/api/diag/:code", async (req, res) => {
   }
 });
 
+app.post("/api/life/:name/channel/:action", async (req, res) => {
+  const { name, action } = req.params;
+  if (!["up", "down"].includes(action)) {
+    return res.status(400).json({ ok: false, error: "action must be up|down" });
+  }
+  const args = ["--root", INSTANCE_ROOT, "channel", action, name];
+  if (req.body?.router || req.query.router === "1") {
+    args.push("--router");
+  } else {
+    const tier = req.body?.tier ?? req.query.tier;
+    if (tier == null) return res.status(400).json({ ok: false, error: "tier or router required" });
+    args.push("--tier", String(tier));
+  }
+  const host = req.body?.host || req.query.host;
+  const user = req.body?.user || req.query.user;
+  if (host) {
+    args.push("--host", String(host));
+    if (user) args.push("--user", String(user));
+  }
+  const r = await run(uxpBin("uxpinstall"), args);
+  try {
+    const out = JSON.parse((r.out || "").trim() || "{}");
+    const ok = r.code === 0 && out.ok !== false;
+    return res.status(ok ? 200 : 500).json({ ...out, ok, err: r.err || out.error || undefined });
+  } catch {
+    return res.status(500).json({ ok: false, error: r.err || r.out || `exit ${r.code}` });
+  }
+});
+
 app.post("/api/life/:name/:action", async (req, res) => {
   const { name, action } = req.params;
   const allowed = ["up", "down", "restart", "status", "prepare", "logs"];
@@ -384,6 +413,116 @@ app.get("/api/ports", async (_req, res) => {
   const r = await run(PY, ["-m", "uxp.ports", "--root", INSTANCE_ROOT, "get"]);
   try {
     res.json(JSON.parse(r.out || "{}"));
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+function parseToolJson(r) {
+  const raw = (r.out || "").trim();
+  let out = {};
+  if (raw) {
+    try {
+      out = JSON.parse(raw);
+    } catch {
+      return {
+        status: 500,
+        body: { ok: false, error: r.err || raw || `tool exited ${r.code}` },
+      };
+    }
+  }
+  const ok = r.code === 0 && out.ok !== false;
+  const error = out.error || out.err || (ok ? undefined : (r.err || "").trim() || `tool exited ${r.code}`);
+  return {
+    status: ok ? 200 : 400,
+    body: { ...out, ok, error: error || undefined },
+  };
+}
+
+app.post("/api/tools/omega/preview", async (req, res) => {
+  const pathArg = String(req.body?.path || "/tmp/OmegaOptions.bak");
+  const remote = String(req.body?.remote || "");
+  const r = await run(PY, [
+    "-m",
+    "uxp.tools",
+    "omega-preview",
+    "--path",
+    pathArg,
+    "--remote",
+    remote,
+  ]);
+  const { status, body } = parseToolJson(r);
+  res.status(status).json(body);
+});
+
+app.post("/api/tools/omega/save", async (req, res) => {
+  const pathArg = String(req.body?.path || "/tmp/OmegaOptions.bak");
+  const remote = req.body?.remote;
+  const portBase = req.body?.port_base ?? req.body?.portBase;
+  if (!remote) return res.status(400).json({ ok: false, error: "remote required" });
+  if (portBase == null || portBase === "") {
+    return res.status(400).json({ ok: false, error: "port_base required" });
+  }
+  const tiers = Array.isArray(req.body?.tiers) ? req.body.tiers : [];
+  const args = [
+    "-m",
+    "uxp.tools",
+    "omega-patch",
+    "--path",
+    pathArg,
+    "--remote",
+    String(remote),
+    "--port-base",
+    String(portBase),
+    "--tiers",
+    tiers.length ? tiers.join(",") : "",
+  ];
+  if (req.body?.router === false || req.body?.include_router === false) {
+    args.push("--no-router");
+  }
+  const r = await run(PY, args);
+  const { status, body } = parseToolJson(r);
+  res.status(status).json(body);
+});
+
+app.post("/api/tools/omega/preview", async (req, res) => {
+  const pathArg = String(req.body?.path || "/tmp/OmegaOptions.bak");
+  const remote = String(req.body?.remote || "");
+  const r = await run(PY, ["-m", "uxp.tools", "omega-preview", "--path", pathArg, "--remote", remote]);
+  try {
+    const out = JSON.parse(r.out || "{}");
+    res.status(r.code === 0 ? 200 : 500).json({ ...out, ok: r.code === 0, err: r.err || undefined });
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.post("/api/tools/omega/save", async (req, res) => {
+  const pathArg = String(req.body?.path || "/tmp/OmegaOptions.bak");
+  const remote = String(req.body?.remote || "");
+  const portBase = req.body?.port_base ?? req.body?.portBase;
+  if (!remote) return res.status(400).json({ error: "remote required" });
+  if (portBase == null) return res.status(400).json({ error: "port_base required" });
+  const tiers = Array.isArray(req.body?.tiers) ? req.body.tiers : [];
+  const includeRouter = req.body?.router !== false && req.body?.include_router !== false;
+  const args = [
+    "-m",
+    "uxp.tools",
+    "omega-patch",
+    "--path",
+    pathArg,
+    "--remote",
+    remote,
+    "--port-base",
+    String(portBase),
+    "--tiers",
+    tiers.length ? tiers.join(",") : "",
+  ];
+  if (!includeRouter) args.push("--no-router");
+  const r = await run(PY, args);
+  try {
+    const out = JSON.parse(r.out || "{}");
+    res.status(r.code === 0 ? 200 : 500).json({ ...out, ok: r.code === 0, err: r.err || undefined });
   } catch {
     res.status(500).json({ error: r.err || r.out, code: r.code });
   }

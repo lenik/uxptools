@@ -2,7 +2,15 @@ import type { Channel } from "../api/client";
 import SortableTable, { type Column } from "./SortableTable";
 import StatusBadge from "./StatusBadge";
 
-export default function ChannelTable({ channels }: { channels: Channel[] }) {
+export default function ChannelTable({
+  channels,
+  busy,
+  onToggle,
+}: {
+  channels: Channel[];
+  busy?: boolean;
+  onToggle?: (tier: number, nextUp: boolean) => void;
+}) {
   const columns: Column<Channel>[] = [
     { id: "tier", header: "Tier", sortValue: (c) => c.tier, cell: (c) => <span className="mono">{c.tier}</span> },
     { id: "label", header: "Protocol", sortValue: (c) => c.label || "", cell: (c) => c.label },
@@ -62,7 +70,22 @@ export default function ChannelTable({ channels }: { channels: Channel[] }) {
       header: "State",
       sortValue: (c) => (c.listening ? 1 : 0),
       cell: (c) => (
-        <StatusBadge state={c.listening ? "up" : "down"}>{c.listening ? "UP" : "DOWN"}</StatusBadge>
+        <StatusBadge
+          state={c.listening ? "up" : "down"}
+          toggle={!!onToggle}
+          disabled={busy}
+          title={c.listening ? "Click to stop tier" : "Click to start tier"}
+          onClick={
+            onToggle
+              ? () => {
+                  if (busy) return;
+                  onToggle(c.tier, !c.listening);
+                }
+              : undefined
+          }
+        >
+          {c.listening ? "UP" : "DOWN"}
+        </StatusBadge>
       ),
     },
   ];

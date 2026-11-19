@@ -1,6 +1,9 @@
 /**
  * Parallel multi-target probe via local SOCKS proxies.
  * Measures latency (avg/min/max ms) and packet loss (%) over N attempts.
+ *
+ * Concurrency: up to MAX_GLOBAL in flight, and at most MAX_PER_TIER per
+ * proxy/tier (so one slow tier cannot monopolize the pool).
  */
 import { spawn } from "node:child_process";
 
@@ -28,7 +31,8 @@ export const PROBE_TARGETS = [
 ];
 
 const ATTEMPTS = 3;
-const CONCURRENCY = 16;
+const MAX_GLOBAL = 100;
+const MAX_PER_TIER = 10;
 
 function runCurl(port, url) {
   return new Promise((resolve) => {
@@ -69,17 +73,48 @@ function runCurl(port, url) {
   });
 }
 
-async function mapPool(items, limit, fn) {
-  const results = new Array(items.length);
-  let i = 0;
-  async function worker() {
-    while (i < items.length) {
-      const idx = i++;
-      results[idx] = await fn(items[idx], idx);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
-  return results;
+/**
+ * @template T, R
+ * @param {Array<{item: T, key: string, idx: number}>} jobs
+ * @param {number} globalLimit
+ * @param {number} perKeyLimit
+ * @param {(item: T, idx: number) => Promise<R>} fn
+ */
+async function mapPoolKeyed(jobs, globalLimit, perKeyLimit, fn) {
+  const results = new Array(jobs.length);
+  const pending = jobs.slice();
+  const inFlight = new Map();
+  let global = 0;
+
+  return new Promise((resolve, reject) => {
+    const pump = () => {
+      for (let i = 0; i < pending.length && global < globalLimit; ) {
+        const job = pending[i];
+        const used = inFlight.get(job.key) || 0;
+        if (used >= perKeyLimit) {
+          i += 1;
+          continue;
+        }
+        pending.splice(i, 1);
+        global += 1;
+        inFlight.set(job.key, used + 1);
+        Promise.resolve()
+          .then(() => fn(job.item, job.idx))
+          .then((r) => {
+            results[job.idx] = r;
+          })
+          .catch(reject)
+          .finally(() => {
+            global -= 1;
+            inFlight.set(job.key, (inFlight.get(job.key) || 1) - 1);
+            if (!pending.length && global === 0) resolve(results);
+            else pump();
+          });
+      }
+    };
+    if (!jobs.length) resolve(results);
+    else pump();
+  });
 }
 
 async function probeOne(port, target) {
@@ -111,18 +146,22 @@ async function probeOne(port, target) {
 /**
  * @param {Array<{kind:string,port:number,tier?:number}>} proxies
  * @param {typeof PROBE_TARGETS} [targets]
- * @param {{ onRow?: (row: object, done: number, total: number) => void }} [opts]
+ * @param {{ onRow?: (row: object, done: number, total: number) => void, maxGlobal?: number, maxPerTier?: number }} [opts]
  */
 export async function probeAll(proxies, targets = PROBE_TARGETS, opts = {}) {
   const jobs = [];
+  let idx = 0;
   for (const proxy of proxies) {
+    const key = proxy.tier != null ? `t${proxy.tier}` : proxy.kind || `p${proxy.port}`;
     for (const target of targets) {
-      jobs.push({ proxy, target });
+      jobs.push({ item: { proxy, target }, key, idx: idx++ });
     }
   }
   const total = jobs.length;
   let done = 0;
-  const rows = await mapPool(jobs, CONCURRENCY, async ({ proxy, target }) => {
+  const maxGlobal = opts.maxGlobal ?? MAX_GLOBAL;
+  const maxPerTier = opts.maxPerTier ?? MAX_PER_TIER;
+  const rows = await mapPoolKeyed(jobs, maxGlobal, maxPerTier, async ({ proxy, target }) => {
     const r = await probeOne(proxy.port, target);
     const row = {
       kind: proxy.kind,
@@ -138,6 +177,7 @@ export async function probeAll(proxies, targets = PROBE_TARGETS, opts = {}) {
   return {
     attempts: ATTEMPTS,
     targets: targets.map((t) => t.id),
+    concurrency: { maxGlobal, maxPerTier },
     results: rows,
     summary: {
       total: rows.length,

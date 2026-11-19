@@ -1,3 +1,18 @@
+uxptools (1.1.2) unstable; urgency=medium
+
+  * Fix GCP firewall bootstrap: create-or-update uxp-proxy-ports with the
+    current 10-tier listen set (legacy 10527/20527/…/50527 rules left t2+
+    unreachable on GCE; jp1-router then stuck on “healthy” but dead high
+    priority backends).
+  * proxy-router health: require SOCKS5 CONNECT to 1.1.1.1:443 so backends
+    with a listening local SOCKS but a dead remote path are demoted.
+  * Probe concurrency: default max 100 global, max 10 in flight per tier.
+  * Per-tier Up/Down toggles on Local channels/router and Diagnose ports;
+    Tools OmegaSwitchy page; About logo + version/author cards; config path
+    applies on blur.
+
+ -- Lenik (谢继雷) <lenik@bodz.net>  Thu, 19 Nov 2026 23:40:00 +0800
+
 uxptools (1.1.1) unstable; urgency=medium
 
   * Web console shell: fixed rail + scrollable stage; theme/locale switchers
