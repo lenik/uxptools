@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  CloudUpload,
   Play,
   Power,
   RefreshCw,
@@ -9,16 +10,24 @@ import {
   Server,
   Shield,
   Stethoscope,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type KnownRemote, type LogsResult, type ServStatus } from "../api/client";
-import LogViewer from "../components/LogViewer";
+import LogDialog from "../components/LogDialog";
 import OpBar from "../components/OpBar";
+import ProgressDialog, { type ProgressLine } from "../components/ProgressDialog";
 import SortableTable, { type Column } from "../components/SortableTable";
 import StatusBadge from "../components/StatusBadge";
+import ViewToggle, { type ViewMode } from "../components/ViewToggle";
+import { useLocale } from "../i18n/LocaleContext";
+
+const VIEW_KEY = "uxp.view.diagnose";
 
 export default function DiagnosePage() {
+  const { t } = useLocale();
+  const navigate = useNavigate();
   const { host: hostParam } = useParams();
   const routeHost = hostParam ? decodeURIComponent(hostParam) : "";
 
@@ -28,19 +37,35 @@ export default function DiagnosePage() {
   const [user, setUser] = useState("");
   const [data, setData] = useState<ServStatus | null>(null);
   const [logs, setLogs] = useState<LogsResult | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
   const [opMsg, setOpMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [progressTitle, setProgressTitle] = useState("");
+  const [progressLines, setProgressLines] = useState<ProgressLine[]>([]);
+  const [progressPct, setProgressPct] = useState(0);
+  const [progressEta, setProgressEta] = useState<number | null>(null);
+  const [progressElapsed, setProgressElapsed] = useState(0);
+  const [progressDone, setProgressDone] = useState(false);
+  const [progressOk, setProgressOk] = useState<boolean | null>(null);
+  const [view, setView] = useState<ViewMode>(() => {
+    try {
+      return (localStorage.getItem(VIEW_KEY) as ViewMode) || "cards";
+    } catch {
+      return "cards";
+    }
+  });
 
   useEffect(() => {
-    void api.instances()
+    void api
+      .instances()
       .then((i) => {
         setRemotes(Array.isArray(i.remotes) ? i.remotes : []);
       })
       .catch((e) => setErr(String(e)));
   }, []);
 
-  // When navigating to /diag/:host — fill fields from remotes catalog
   useEffect(() => {
     if (!routeHost) {
       setHost("");
@@ -54,6 +79,7 @@ export default function DiagnosePage() {
   }, [routeHost, remotes]);
 
   const name = `uxpserv.${code}`;
+  const deployed = !!(data && (data.health || data.ports?.length || data.path));
 
   const run = useCallback(async () => {
     setBusy(true);
@@ -70,13 +96,27 @@ export default function DiagnosePage() {
     }
   }, [code, host, user]);
 
-  // Auto-run when a remote is selected via route
   useEffect(() => {
     if (!routeHost) return;
     void run();
   }, [routeHost, code, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function changeView(v: ViewMode) {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  }
+
   async function op(action: string) {
+    if (action === "deploy") {
+      if (!window.confirm(t("diag.deployConfirm", { host: host || routeHost }))) return;
+    }
+    if (action === "undeploy") {
+      if (!window.confirm(t("diag.undeployConfirm", { host: host || routeHost }))) return;
+    }
     setBusy(true);
     setErr(null);
     setOpMsg(null);
@@ -92,7 +132,50 @@ export default function DiagnosePage() {
       } else if (action === "logs") {
         const r = (await api.life(name, "logs")) as LogsResult;
         setLogs(r);
-        setOpMsg(`Loaded ${r.files?.length || 0} log files`);
+        setLogsOpen(true);
+        setOpMsg(
+          r.files?.length
+            ? `Loaded ${r.files.length} log files`
+            : "No log files yet (log/ created)",
+        );
+      } else if (action === "deploy" || action === "undeploy") {
+        const label = action === "deploy" ? (deployed ? "Re-deploy" : "Deploy") : "Undeploy";
+        const targetHost = host || routeHost;
+        setProgressTitle(`${label} ${targetHost}`);
+        setProgressLines([]);
+        setProgressPct(1);
+        setProgressEta(null);
+        setProgressElapsed(0);
+        setProgressDone(false);
+        setProgressOk(null);
+        setProgressOpen(true);
+        const body = {
+          host: targetHost,
+          user: user || undefined,
+          suffix: code,
+          mode: "bare",
+        };
+        const streamer = action === "deploy" ? api.deployStream : api.undeployStream;
+        const r = await streamer(body, {
+          onLine: (d) => setProgressLines((prev) => [...prev, d]),
+          onProgress: (d) => {
+            setProgressPct(d.pct);
+            setProgressEta(d.etaMs);
+            setProgressElapsed(d.elapsedMs);
+          },
+          onDone: (d) => {
+            setProgressDone(true);
+            setProgressOk(d.ok);
+            setProgressPct(100);
+            setProgressElapsed(d.elapsedMs);
+            setProgressEta(0);
+          },
+        });
+        setOpMsg(
+          r.ok || r.code === 0
+            ? `${action} OK`
+            : `${action} failed (rc=${r.code})`,
+        );
       } else {
         const r = (await api.life(name, action)) as {
           ok?: boolean;
@@ -116,23 +199,53 @@ export default function DiagnosePage() {
 
   type PortRow = NonNullable<ServStatus["ports"]>[number];
   const portCols: Column<PortRow>[] = [
-    { id: "port", header: "Port", sortValue: (p) => p.port, cell: (p) => <span className="mono">:{p.port}</span> },
+    {
+      id: "port",
+      header: "Port",
+      sortValue: (p) => p.port,
+      cell: (p) => <span className="mono">:{p.port}</span>,
+    },
     { id: "tier", header: "Tier", sortValue: (p) => p.tier ?? 0, cell: (p) => p.tier ?? "—" },
     { id: "label", header: "Protocol", sortValue: (p) => p.label || "", cell: (p) => p.label },
-    { id: "priority", header: "Priority", sortValue: (p) => p.priority || "", cell: (p) => p.priority },
+    {
+      id: "pid",
+      header: "PID",
+      sortValue: (p) => p.pid ?? 0,
+      cell: (p) => <span className="mono">{p.pid ?? "—"}</span>,
+    },
+    {
+      id: "process",
+      header: "Process",
+      sortValue: (p) => p.process || "",
+      cell: (p) => <span className="mono">{p.process || "—"}</span>,
+    },
+    {
+      id: "conn",
+      header: "Reqs",
+      sortValue: (p) => p.connections ?? 0,
+      cell: (p) => <span className="mono">{p.connections ?? 0}</span>,
+    },
+    {
+      id: "rx",
+      header: "RX",
+      sortValue: (p) => p.rx_bytes ?? 0,
+      cell: (p) => <span className="mono">{p.rx_human || p.rxHuman || "—"}</span>,
+    },
+    {
+      id: "tx",
+      header: "TX",
+      sortValue: (p) => p.tx_bytes ?? 0,
+      cell: (p) => <span className="mono">{p.tx_human || p.txHuman || "—"}</span>,
+    },
     {
       id: "state",
       header: "State",
       sortValue: (p) => (p.listening ? 1 : 0),
       cell: (p) => (
-        <StatusBadge state={p.listening ? "up" : "down"}>{p.listening ? "UP" : "DOWN"}</StatusBadge>
+        <StatusBadge state={p.listening ? "up" : "down"}>
+          {p.listening ? t("common.statusUp") : t("common.statusDown")}
+        </StatusBadge>
       ),
-    },
-    {
-      id: "detail",
-      header: "Detail",
-      sortValue: (p) => p.summary || "",
-      cell: (p) => <span className="muted">{p.summary}</span>,
     },
   ];
 
@@ -182,8 +295,58 @@ export default function DiagnosePage() {
     },
   ];
 
+  const remoteCols: Column<KnownRemote>[] = [
+    {
+      id: "host",
+      header: t("diag.col.host"),
+      sortValue: (r) => r.host,
+      cell: (r) => (
+        <Link className="mono" to={`/diag/${encodeURIComponent(r.host)}`}>
+          {r.host}
+        </Link>
+      ),
+    },
+    {
+      id: "ip",
+      header: t("diag.col.ip"),
+      sortValue: (r) => r.ip || "",
+      cell: (r) => <span className="mono">{r.ip && r.ip !== r.host ? r.ip : "—"}</span>,
+    },
+    {
+      id: "serv",
+      header: t("diag.col.serv"),
+      sortValue: (r) => r.suggested_serv || "",
+      cell: (r) => <span className="mono">{r.suggested_serv || "uxpserv.1"}</span>,
+    },
+    {
+      id: "user",
+      header: t("diag.col.user"),
+      sortValue: (r) => r.suggested_user || "",
+      cell: (r) => r.suggested_user || "—",
+    },
+    {
+      id: "via",
+      header: t("diag.col.via"),
+      sortValue: (r) => r.sources.map((s) => s.instance).join(", "),
+      cell: (r) => r.sources.map((s) => s.instance).join(", "),
+    },
+    {
+      id: "actions",
+      header: t("diag.col.actions"),
+      cell: (r) => (
+        <button
+          type="button"
+          className="btn tiny primary"
+          onClick={() => navigate(`/diag/${encodeURIComponent(r.host)}`)}
+        >
+          {t("diag.open")}
+        </button>
+      ),
+    },
+  ];
+
   const healthy = !!data?.health?.ok;
-  const titleHost = routeHost || host || "Diagnose";
+  const titleHost = routeHost || host || t("diag.title");
 
   return (
     <div>
@@ -191,77 +354,51 @@ export default function DiagnosePage() {
         <div>
           {routeHost && (
             <p className="crumb">
-              <Link to="/diag">Diagnose</Link>
+              <Link to="/diag">{t("diag.title")}</Link>
               <span aria-hidden> / </span>
               <span className="mono">{routeHost}</span>
             </p>
           )}
           <h1>
             <Stethoscope size={26} aria-hidden />
-            {routeHost ? titleHost : "Diagnose"}
+            {routeHost ? titleHost : t("diag.title")}
           </h1>
           <p>
-            {routeHost
-              ? `Remote from local instance dirs · ${name}`
-              : "Pick a server under Diagnose, or run a local/manual diagnose"}
+            {routeHost ? t("diag.subHost", { name }) : t("diag.sub")}
           </p>
         </div>
         <div className="toolbar">
+          {!routeHost && <ViewToggle value={view} onChange={changeView} />}
           <button className="btn primary" disabled={busy} onClick={() => void run()}>
             <RefreshCw size={14} aria-hidden />
-            Run diagnose
+            {t("common.run")}
           </button>
         </div>
       </div>
 
-      {!routeHost && remotes.length > 0 && (
-        <section className="section" style={{ marginBottom: 16, borderTop: "none", paddingTop: 0 }}>
-          <h2 style={{ margin: "0 0 10px", fontSize: 15 }}>
-            <Server size={16} aria-hidden />
-            Servers found in local instance dirs
-          </h2>
-          <div className="remote-list">
-            {remotes.map((r) => {
-              const title = r.host || r.ip || "?";
-              const sub = r.ip && r.ip !== r.host ? r.ip : null;
-              return (
-                <Link
-                  key={r.host}
-                  to={`/diag/${encodeURIComponent(r.host)}`}
-                  className="remote-chip"
-                  title={r.sources.map((s) => s.instance).join(", ")}
-                >
-                  <span className="host">
-                    <Server size={14} aria-hidden />
-                    {title}
-                  </span>
-                  <span className="sub">
-                    {sub ? `${sub} · ` : ""}
-                    {r.suggested_serv || "uxpserv.1"}
-                    {r.suggested_user ? ` · ${r.suggested_user}` : ""} · via{" "}
-                    {r.sources.map((s) => s.instance).join(", ")}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-      )}
+      <section className="conn-panel">
+        <h2>{t("diag.connection")}</h2>
+        <div className="field-row">
+          <input
+            className="mono"
+            placeholder={t("diag.code")}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <input
+            placeholder={t("diag.host")}
+            value={host}
+            onChange={(e) => setHost(e.target.value)}
+          />
+          <input
+            placeholder={t("diag.user")}
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+          />
+        </div>
+      </section>
 
-      <div className="field-row">
-        <input
-          className="mono"
-          placeholder="serv code (e.g. 1)"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        <input
-          placeholder="SSH host"
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-        />
-        <input placeholder="SSH user" value={user} onChange={(e) => setUser(e.target.value)} />
-      </div>
+      <hr className="section-sep" />
 
       {err && (
         <div className="err">
@@ -276,72 +413,149 @@ export default function DiagnosePage() {
         </div>
       )}
 
-      {data && (
+      {!routeHost && (
+        <section className="section" style={{ borderTop: "none", paddingTop: 0 }}>
+          <h2>
+            <Server size={16} aria-hidden />
+            {t("diag.servers")}
+          </h2>
+          {view === "table" ? (
+            <SortableTable
+              columns={remoteCols}
+              rows={remotes}
+              rowKey={(r) => r.host}
+              defaultSort="host"
+            />
+          ) : (
+            <div className="grid">
+              {remotes.map((r) => {
+                const title = r.host || r.ip || "?";
+                const sub = r.ip && r.ip !== r.host ? r.ip : null;
+                const via = r.sources.map((s) => s.instance).join(", ");
+                return (
+                  <Link
+                    key={r.host}
+                    to={`/diag/${encodeURIComponent(r.host)}`}
+                    className="card card-select"
+                    title={via}
+                  >
+                    <div className="card-top">
+                      <h3 className="mono">{title}</h3>
+                      <StatusBadge state="warn">{r.suggested_serv || "uxpserv.1"}</StatusBadge>
+                    </div>
+                    <div className="meta mono" style={{ fontSize: 12 }}>
+                      {sub || "—"}
+                      {r.suggested_user ? ` · ${r.suggested_user}` : ""}
+                    </div>
+                    <div className="meta">via {via || "—"}</div>
+                    <div className="card-actions" onClick={(e) => e.preventDefault()}>
+                      <button
+                        className="btn tiny primary"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          navigate(`/diag/${encodeURIComponent(r.host)}`);
+                        }}
+                      >
+                        <Stethoscope size={12} aria-hidden />
+                        {t("diag.open")}
+                      </button>
+                    </div>
+                  </Link>
+                );
+              })}
+              {!remotes.length && <div className="muted">{t("nav.noRemote")}</div>}
+            </div>
+          )}
+        </section>
+      )}
+
+      {data && routeHost && (
         <div className="panel detail">
           <div className="page-head" style={{ marginBottom: 12 }}>
             <div>
               <h1 style={{ fontSize: 22 }}>{data.name || name}</h1>
               <p>{data.health?.headline}</p>
               {data.path && <p className="muted mono">{data.path}</p>}
+              <p className="meta">
+                {deployed ? t("diag.deployed") : t("diag.notDeployed")}
+              </p>
             </div>
-            {!data.remote && (
-              <OpBar
-                busy={busy}
-                actions={[
-                  {
-                    id: "up",
-                    label: "Start",
-                    primary: !healthy,
-                    disabled: healthy,
-                    icon: Play,
-                    onClick: () => void op("up"),
-                  },
-                  {
-                    id: "down",
-                    label: "Stop",
-                    danger: true,
-                    icon: Power,
-                    onClick: () => void op("down"),
-                  },
-                  {
-                    id: "restart",
-                    label: "Restart",
-                    icon: RotateCcw,
-                    onClick: () => void op("restart"),
-                  },
-                  {
-                    id: "logs",
-                    label: "Logs",
-                    icon: ScrollText,
-                    onClick: () => void op("logs"),
-                  },
-                  {
-                    id: "nft-status",
-                    label: "nft status",
-                    icon: Shield,
-                    onClick: () => void op("nft-status"),
-                  },
-                  {
-                    id: "nft-load",
-                    label: "nft load",
-                    icon: Shield,
-                    onClick: () => void op("nft-load"),
-                  },
-                  {
-                    id: "nft-unload",
-                    label: "nft unload",
-                    danger: true,
-                    icon: Shield,
-                    onClick: () => void op("nft-unload"),
-                  },
-                ]}
-              />
-            )}
+            <OpBar
+              busy={busy}
+              actions={[
+                {
+                  id: "deploy",
+                  label: deployed ? t("common.redeploy") : t("common.deploy"),
+                  primary: true,
+                  icon: CloudUpload,
+                  onClick: () => void op("deploy"),
+                },
+                {
+                  id: "undeploy",
+                  label: t("common.undeploy"),
+                  danger: true,
+                  icon: Trash2,
+                  disabled: !host && !routeHost,
+                  onClick: () => void op("undeploy"),
+                },
+                ...(data.remote
+                  ? []
+                  : [
+                      {
+                        id: "up",
+                        label: t("common.start"),
+                        primary: !healthy,
+                        disabled: healthy,
+                        icon: Play,
+                        onClick: () => void op("up"),
+                      },
+                      {
+                        id: "down",
+                        label: t("common.stop"),
+                        danger: true,
+                        icon: Power,
+                        onClick: () => void op("down"),
+                      },
+                      {
+                        id: "restart",
+                        label: t("common.restart"),
+                        icon: RotateCcw,
+                        onClick: () => void op("restart"),
+                      },
+                      {
+                        id: "logs",
+                        label: t("common.logs"),
+                        icon: ScrollText,
+                        onClick: () => void op("logs"),
+                      },
+                      {
+                        id: "nft-status",
+                        label: "nft status",
+                        icon: Shield,
+                        onClick: () => void op("nft-status"),
+                      },
+                      {
+                        id: "nft-load",
+                        label: "nft load",
+                        icon: Shield,
+                        onClick: () => void op("nft-load"),
+                      },
+                      {
+                        id: "nft-unload",
+                        label: "nft unload",
+                        danger: true,
+                        icon: Shield,
+                        onClick: () => void op("nft-unload"),
+                      },
+                    ]),
+              ]}
+            />
           </div>
 
           {data.ports && (
             <section className="section">
-              <h2>Listen ports</h2>
+              <h2>{t("diag.ports")}</h2>
               <SortableTable
                 columns={portCols}
                 rows={data.ports}
@@ -355,7 +569,7 @@ export default function DiagnosePage() {
             <section className="section">
               <h2>
                 <Shield size={16} aria-hidden />
-                Firewall (nftconf){" "}
+                {t("diag.firewall")}{" "}
                 <StatusBadge state={data.nft.loaded ? "up" : "warn"}>
                   {data.nft.loaded ? "LOADED" : "NOT LOADED / UNKNOWN"}
                 </StatusBadge>
@@ -379,7 +593,7 @@ export default function DiagnosePage() {
 
           {data.processes && (
             <section className="section">
-              <h2>Processes</h2>
+              <h2>{t("diag.processes")}</h2>
               {data.processes.rows?.length ? (
                 <SortableTable
                   columns={procCols}
@@ -396,7 +610,7 @@ export default function DiagnosePage() {
 
           {data.connections && (
             <section className="section">
-              <h2>Connections</h2>
+              <h2>{t("diag.connections")}</h2>
               {data.connections.rows?.length ? (
                 <SortableTable
                   columns={connCols}
@@ -412,7 +626,7 @@ export default function DiagnosePage() {
 
           {data.sections && (
             <section className="section">
-              <h2>Remote report sections</h2>
+              <h2>{t("diag.sections")}</h2>
               {data.sections.map((s) => (
                 <details key={s.id} className="fold" open={s.id === "listen" || s.id === "status"}>
                   <summary>{s.title}</summary>
@@ -422,17 +636,28 @@ export default function DiagnosePage() {
             </section>
           )}
 
-          {logs && (
-            <section className="section">
-              <h2>
-                <ScrollText size={16} aria-hidden />
-                Logs
-              </h2>
-              <LogViewer files={logs.files || []} />
-            </section>
-          )}
         </div>
       )}
+
+      <LogDialog
+        open={logsOpen}
+        title={`${name} logs`}
+        subtitle={data?.path || host || routeHost}
+        files={logs?.files || []}
+        onClose={() => setLogsOpen(false)}
+      />
+      <ProgressDialog
+        open={progressOpen}
+        title={progressTitle}
+        subtitle={host || routeHost}
+        lines={progressLines}
+        pct={progressPct}
+        etaMs={progressEta}
+        elapsedMs={progressElapsed}
+        done={progressDone}
+        ok={progressOk}
+        onClose={() => setProgressOpen(false)}
+      />
     </div>
   );
 }
