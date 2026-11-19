@@ -14,6 +14,13 @@ def tier_channel(
     port: int,
     listening: bool,
     latency_ms: float | None = None,
+    pid: int | None = None,
+    process: str | None = None,
+    connections: int | None = None,
+    rx_bytes: int | None = None,
+    tx_bytes: int | None = None,
+    rx_human: str | None = None,
+    tx_human: str | None = None,
 ) -> dict[str, Any]:
     meta = TIER_META.get(tier, {})
     return {
@@ -27,6 +34,13 @@ def tier_channel(
         "remote_port": meta.get("remote_port"),
         "color": meta.get("color"),
         "latency_ms": latency_ms,
+        "pid": pid,
+        "process": process,
+        "connections": connections,
+        "rx_bytes": rx_bytes,
+        "tx_bytes": tx_bytes,
+        "rx_human": rx_human,
+        "tx_human": tx_human,
         "summary": (
             f"SOCKS :{port} listening → remote :{meta.get('remote_port', '?')}"
             if listening
@@ -35,7 +49,18 @@ def tier_channel(
     }
 
 
-def serv_port(*, port: int, listening: bool) -> dict[str, Any]:
+def serv_port(
+    *,
+    port: int,
+    listening: bool,
+    pid: int | None = None,
+    process: str | None = None,
+    connections: int | None = None,
+    rx_bytes: int | None = None,
+    tx_bytes: int | None = None,
+    rx_human: str | None = None,
+    tx_human: str | None = None,
+) -> dict[str, Any]:
     tier = None
     meta: dict[str, Any] = {}
     for t, m in TIER_META.items():
@@ -53,5 +78,12 @@ def serv_port(*, port: int, listening: bool) -> dict[str, Any]:
         "tech": meta.get("tech"),
         "priority": meta.get("priority", "—"),
         "color": meta.get("color"),
+        "pid": pid,
+        "process": process,
+        "connections": connections,
+        "rx_bytes": rx_bytes,
+        "tx_bytes": tx_bytes,
+        "rx_human": rx_human,
+        "tx_human": tx_human,
         "summary": f"Listening on :{port}" if listening else f"Not listening on :{port}",
     }

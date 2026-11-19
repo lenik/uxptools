@@ -61,6 +61,8 @@ echo '=== STATUS ==='
 make status 2>&1 || true
 echo '=== LISTEN ==='
 ss -lntp 2>/dev/null | grep -E ':(10527|11054|11581|12108|12635|13162|13689|14216|14743|15270)\\b' || true
+echo '=== CONNS ==='
+ss -ntp state established 2>/dev/null | grep -E ':(10527|11054|11581|12108|12635|13162|13689|14216|14743|15270)\\b' || true
 echo '=== PROCESSES ==='
 ps aux | grep -E 'ss-server|xray|uxpserv' | grep -v grep || true
 echo '=== NFT ==='

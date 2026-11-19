@@ -15,16 +15,29 @@ def report_local(inst: Instance, *, probe: bool = True) -> dict[str, Any]:
     if probe:
         latency = probe_latency(inst)
 
+    from uxp.report.metrics import enrich_ports, format_bytes
+
+    ports = [int(ch["port"]) for ch in (base.get("channels") or [])]
+    metrics = enrich_ports(ports)
+
     channels = []
     for ch in base.get("channels") or []:
         port = int(ch["port"])
         lat = latency.get(port)
+        m = metrics.get(port) or {}
         channels.append(
             tier_channel(
                 tier=int(ch["tier"]),
                 port=port,
                 listening=bool(ch.get("listening")),
                 latency_ms=round(lat, 3) if isinstance(lat, (int, float)) else None,
+                pid=m.get("pid"),
+                process=m.get("process"),
+                connections=m.get("connections"),
+                rx_bytes=m.get("rx_bytes"),
+                tx_bytes=m.get("tx_bytes"),
+                rx_human=format_bytes(m.get("rx_bytes")),
+                tx_human=format_bytes(m.get("tx_bytes")),
             )
         )
 

@@ -12,11 +12,28 @@ from uxp.report.schema import REPORT_VERSION, serv_port
 
 def report_serv(inst: Instance) -> dict[str, Any]:
     """Structured JSON report for a local uxpserv instance directory."""
+    from uxp.report.metrics import enrich_ports, format_bytes
+
     base = collect_serv_status(inst)
-    ports = [
-        serv_port(port=int(p["port"]), listening=bool(p.get("listening")))
-        for p in base.get("ports") or []
-    ]
+    port_nums = [int(p["port"]) for p in base.get("ports") or []]
+    metrics = enrich_ports(port_nums)
+    ports = []
+    for p in base.get("ports") or []:
+        port = int(p["port"])
+        m = metrics.get(port) or {}
+        ports.append(
+            serv_port(
+                port=port,
+                listening=bool(p.get("listening")),
+                pid=m.get("pid"),
+                process=m.get("process"),
+                connections=m.get("connections"),
+                rx_bytes=m.get("rx_bytes"),
+                tx_bytes=m.get("tx_bytes"),
+                rx_human=format_bytes(m.get("rx_bytes")),
+                tx_human=format_bytes(m.get("tx_bytes")),
+            )
+        )
     up = sum(1 for p in ports if p["listening"])
     nft = _parse_nft(base.get("nft") or "")
     processes = _parse_processes(base.get("processes") or "")
@@ -55,17 +72,46 @@ def report_serv(inst: Instance) -> dict[str, Any]:
 
 def report_remote_serv(target: SSHTarget, remote_path: str) -> dict[str, Any]:
     """SSH remote diagnose as structured JSON (sections + parsed listen lines)."""
+    from uxp.report.metrics import format_bytes
+
     raw = collect_remote_serv_status(target, remote_path)
     output = raw.get("output") or ""
     sections = _parse_sections(output)
-    listen = []
+    by_port: dict[int, dict[str, Any]] = {}
+    conn_counts: dict[int, int] = {}
     for sec in sections:
         if sec["id"] in ("listen", "listening"):
             for line in sec.get("lines") or []:
                 m = re.search(r":(\d+)\b", line)
+                if not m:
+                    continue
+                port = int(m.group(1))
+                info = by_port.setdefault(port, {"listening": True})
+                um = re.search(r'users:\(\("([^"]+)",pid=(\d+)', line)
+                if um:
+                    info["process"] = um.group(1)
+                    info["pid"] = int(um.group(2))
+        elif sec["id"] in ("conns", "connections"):
+            for line in sec.get("lines") or []:
+                m = re.search(r":(\d+)\b", line)
                 if m:
                     port = int(m.group(1))
-                    listen.append(serv_port(port=port, listening=True))
+                    conn_counts[port] = conn_counts.get(port, 0) + 1
+    listen = []
+    for port, info in sorted(by_port.items()):
+        listen.append(
+            serv_port(
+                port=port,
+                listening=True,
+                pid=info.get("pid"),
+                process=info.get("process"),
+                connections=conn_counts.get(port, 0),
+                rx_bytes=None,
+                tx_bytes=None,
+                rx_human=format_bytes(None),
+                tx_human=format_bytes(None),
+            )
+        )
     up = len(listen)
     return {
         "report_version": REPORT_VERSION,
@@ -82,7 +128,7 @@ def report_remote_serv(target: SSHTarget, remote_path: str) -> dict[str, Any]:
             "ports_total": up,
             "headline": f"Remote {target.host} {remote_path} · rc={raw.get('rc')}",
         },
-        "controls": ["refresh"],
+        "controls": ["refresh", "deploy", "undeploy"],
         "output": output,
     }
 
