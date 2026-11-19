@@ -7,21 +7,29 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 REPO ?= $(abspath $(ROOT)/../..)
 
 IMAGE ?= uxplocal:1.0
-REGISTRY ?= 115.230.127.2:1244
+REGISTRY ?= 115.230.127.131:2828
 BASE_IMAGE ?= b4f-debian:bookworm
+NETWORK_MODE ?= host
 REMOTE ?= 115.230.127.131
 PORT_BASE ?= 5028
 UXP_ROUTER_PORT ?= $(PORT_BASE)0
 CONTAINER_NAME ?= uxplocal.2
 export UXP_INSTANCE := $(ROOT)
 
-COMPOSE = UXP_INSTANCE=$(ROOT) IMAGE=$(IMAGE) REMOTE=$(REMOTE) \
+ifeq ($(NETWORK_MODE),bridge)
+  COMPOSE_FILE := $(ROOT)/docker-compose.bridge.yml
+else
+  COMPOSE_FILE := $(ROOT)/docker-compose.yml
+endif
+
+COMPOSE = UXP_INSTANCE=$(ROOT) IMAGE=$(IMAGE) REMOTE=$(REMOTE) REMOTE_IP=$(REMOTE_IP) \
 	PORT_BASE=$(PORT_BASE) UXP_ROUTER_PORT=$(UXP_ROUTER_PORT) \
 	UXP_ROUTER_ENABLE=$(UXP_ROUTER_ENABLE) CONTAINER_NAME=$(CONTAINER_NAME) \
-	docker compose --project-directory $(ROOT) -f $(ROOT)/docker-compose.yml
+	HOST_PORT_BASE=$(HOST_PORT_BASE) HOST_ROUTER_PORT=$(HOST_ROUTER_PORT) \
+	docker compose --project-directory $(ROOT) -f $(COMPOSE_FILE)
 
 help:
-	@echo "uxplocal.2 — REMOTE=$(REMOTE) SOCKS :$(PORT_BASE)1..5 router :$(UXP_ROUTER_PORT)"
+	@echo "uxplocal.2 — REMOTE=$(REMOTE) SOCKS :$(PORT_BASE)1..5 router :$(UXP_ROUTER_PORT) NETWORK_MODE=$(NETWORK_MODE)"
 	@echo "  make prepare / build / up / down / restart / logs / status / shell"
 
 prepare:
@@ -37,6 +45,7 @@ build:
 	  -f $(REPO)/docker/uxplocal/Dockerfile $(REPO)
 
 up: prepare
+	@if echo "$(IMAGE)" | grep -q /; then docker pull "$(IMAGE)"; fi
 	$(COMPOSE) up -d
 	@$(MAKE) status
 

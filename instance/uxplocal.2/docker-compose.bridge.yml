@@ -1,11 +1,12 @@
-# Optional bridge publish. Prefer host-net compose.
-# Set PORT_BASE / HOST_PORT_BASE / UXP_ROUTER_PORT / HOST_ROUTER_PORT in .env (Makefile derives *0).
+# Bridge publish (NETWORK_MODE=bridge). On hosts with daemon bridge:none + iptables:false,
+# also need MASQUERADE for this compose network subnet, and REMOTE_IP if REMOTE is only in host /etc/hosts.
+# Set PORT_BASE / HOST_PORT_BASE / UXP_ROUTER_PORT / HOST_ROUTER_PORT / REMOTE_IP in .env.
 name: uxplocal2
 
 services:
   uxplocal:
     image: ${IMAGE:-uxplocal:1.0}
-    pull_policy: never
+    pull_policy: missing
     container_name: ${CONTAINER_NAME:-uxplocal.2}
     hostname: uxplocal.2
     restart: unless-stopped
@@ -28,4 +29,4 @@ services:
       - "${HOST_PORT_BASE:-${PORT_BASE}}5:${PORT_BASE}5"
       - "${HOST_ROUTER_PORT:-${UXP_ROUTER_PORT}}:${UXP_ROUTER_PORT}"
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "${REMOTE}:${REMOTE_IP}"

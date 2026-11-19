@@ -3,7 +3,7 @@ name: uxpserv
 services:
   uxpserv:
     image: ${IMAGE:-uxpserv:1.0}
-    pull_policy: never
+    pull_policy: missing
     container_name: uxpserv
     hostname: uxpserv
     restart: unless-stopped

@@ -5,7 +5,7 @@ name: uxplocal2
 services:
   uxplocal:
     image: ${IMAGE:-uxplocal:1.0}
-    pull_policy: never
+    pull_policy: missing
     container_name: ${CONTAINER_NAME:-uxplocal.2}
     hostname: uxplocal.2
     restart: unless-stopped

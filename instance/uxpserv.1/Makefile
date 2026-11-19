@@ -4,12 +4,12 @@ SHELL := /bin/bash
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 -include $(ROOT)/.env
-# In-tree default: instance/uxpserv.1 → repo root. On s1 set REPO=/home/instance/youshape in .env
+# In-tree default: instance/uxpserv.1 → repo root. On s1 set REPO=/home/instance/uxp and IMAGE=127.0.0.1:2828/uxpserv:1.0
 REPO ?= $(abspath $(ROOT)/../..)
 REPO := $(abspath $(REPO))
 
 IMAGE ?= uxpserv:1.0
-REGISTRY ?= 115.230.127.2:1244
+REGISTRY ?= 115.230.127.131:2828
 BASE_IMAGE ?= b4f-debian:bookworm
 NETWORK_MODE ?= host
 export UXP_INSTANCE := $(ROOT)
@@ -45,6 +45,7 @@ build:
 	  -f $(REPO)/docker/uxpserv/Dockerfile $(REPO)
 
 up: prepare
+	@if echo "$(IMAGE)" | grep -q /; then docker pull "$(IMAGE)"; fi
 	$(COMPOSE) up -d
 	@$(MAKE) status
 
