@@ -18,7 +18,7 @@ import {
   type ProbeResult,
 } from "../api/client";
 import ChannelTable from "../components/ChannelTable";
-import LogViewer from "../components/LogViewer";
+import LogDialog from "../components/LogDialog";
 import OpBar from "../components/OpBar";
 import ProbeTable from "../components/ProbeTable";
 import StatusBadge from "../components/StatusBadge";
@@ -33,6 +33,7 @@ export default function LocalDetailPage() {
   const [data, setData] = useState<LocalStatus | null>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [logs, setLogs] = useState<LogsResult | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
   const [opMsg, setOpMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,8 +77,13 @@ export default function LocalDetailPage() {
       } else if (action === "logs") {
         const r = (await api.life(data.name, "logs")) as LogsResult;
         setLogs(r);
+        setLogsOpen(true);
         setProbe(null);
-        setOpMsg(`Loaded ${r.files?.length || 0} log files`);
+        setOpMsg(
+          r.files?.length
+            ? `Loaded ${r.files.length} log files`
+            : "No log files yet (log/ created)",
+        );
       } else {
         const r = (await api.life(data.name, action)) as {
           ok?: boolean;
@@ -305,15 +311,13 @@ export default function LocalDetailPage() {
             </section>
           )}
 
-          {logs && (
-            <section className="section">
-              <h2>
-                <ScrollText size={16} aria-hidden />
-                Logs
-              </h2>
-              <LogViewer files={logs.files || []} />
-            </section>
-          )}
+          <LogDialog
+            open={logsOpen}
+            title={`${name} logs`}
+            subtitle={data.path}
+            files={logs?.files || []}
+            onClose={() => setLogsOpen(false)}
+          />
 
           <details className="section fold runtime-fold">
             <summary>

@@ -12,6 +12,17 @@ export type Channel = {
   color?: string;
   state?: string;
   summary?: string;
+  pid?: number | null;
+  process?: string | null;
+  connections?: number | null;
+  rx_bytes?: number | null;
+  tx_bytes?: number | null;
+  rxBytes?: number | null;
+  txBytes?: number | null;
+  rx_human?: string | null;
+  tx_human?: string | null;
+  rxHuman?: string | null;
+  txHuman?: string | null;
 };
 
 export type LocalStatus = {
@@ -76,6 +87,15 @@ export type ServStatus = {
     color?: string;
     state?: string;
     summary?: string;
+    pid?: number | null;
+    process?: string | null;
+    connections?: number | null;
+    rx_bytes?: number | null;
+    tx_bytes?: number | null;
+    rx_human?: string | null;
+    tx_human?: string | null;
+    rxHuman?: string | null;
+    txHuman?: string | null;
   }>;
   nft?: {
     rules: Array<{ status: string; action: string; spec: string; summary: string }>;
@@ -162,6 +182,23 @@ export type LogsResult = {
 
 export type OpResult = { code: number; out?: string; err?: string; ok?: boolean };
 
+export type ChangelogEntry = {
+  package: string;
+  version: string;
+  distribution: string;
+  urgency?: string;
+  changes: string[];
+  maintainer?: string;
+  date?: string;
+};
+
+export type AboutInfo = {
+  version: string;
+  repo: string;
+  instanceRoot: string;
+  changelog: ChangelogEntry[];
+};
+
 export type ServerTierPort = {
   tier: number;
   label: string;
@@ -208,10 +245,26 @@ export type SetLocalPortResult = {
   err?: string;
 };
 
+async function parseJson<T>(r: Response): Promise<T> {
+  const ct = r.headers.get("content-type") || "";
+  const text = await r.text();
+  if (!r.ok) {
+    throw new Error(text.slice(0, 400) || `HTTP ${r.status}`);
+  }
+  if (!ct.includes("application/json") && text.trimStart().startsWith("<")) {
+    throw new Error(
+      `API returned HTML instead of JSON (is the backend on :2499 running?). HTTP ${r.status}`,
+    );
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Invalid JSON from ${r.url || "API"}: ${text.slice(0, 160)}`);
+  }
+}
+
 async function get<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(await r.text());
-  return r.json() as Promise<T>;
+  return parseJson<T>(await fetch(url));
 }
 
 async function post<T>(url: string, body?: unknown): Promise<T> {
@@ -220,8 +273,66 @@ async function post<T>(url: string, body?: unknown): Promise<T> {
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!r.ok) throw new Error(await r.text());
-  return r.json() as Promise<T>;
+  return parseJson<T>(r);
+}
+
+export type StreamHandlers = {
+  onStart?: (d: { label: string; estSeconds: number; startedAt: number }) => void;
+  onLine?: (d: { channel: string; text: string; elapsedMs: number }) => void;
+  onProgress?: (d: { elapsedMs: number; etaMs: number; estSeconds: number; pct: number }) => void;
+  onDone?: (d: { ok: boolean; code: number; elapsedMs: number; pct: number }) => void;
+};
+
+async function postStream(
+  url: string,
+  body: unknown,
+  handlers: StreamHandlers,
+): Promise<{ ok: boolean; code: number }> {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...(body as object), stream: true }),
+  });
+  if (!r.ok || !r.body) {
+    const text = await r.text();
+    throw new Error(text.slice(0, 400) || `HTTP ${r.status}`);
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let result = { ok: false, code: 1 };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const chunks = buf.split("\n\n");
+    buf = chunks.pop() || "";
+    for (const chunk of chunks) {
+      const lines = chunk.split("\n");
+      let event = "message";
+      const dataLines: string[] = [];
+      for (const line of lines) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) continue;
+      let data: unknown;
+      try {
+        data = JSON.parse(dataLines.join("\n"));
+      } catch {
+        continue;
+      }
+      if (event === "start") handlers.onStart?.(data as never);
+      else if (event === "line") handlers.onLine?.(data as never);
+      else if (event === "progress") handlers.onProgress?.(data as never);
+      else if (event === "done") {
+        const d = data as { ok: boolean; code: number; elapsedMs: number; pct: number };
+        result = { ok: d.ok, code: d.code };
+        handlers.onDone?.(d);
+      }
+    }
+  }
+  return result;
 }
 
 export const api = {
@@ -249,4 +360,39 @@ export const api = {
   ) => post<SetServerPortResult>(`/api/ports/server/${tier}`, body),
   setLocalPortBase: (name: string, port_base: number) =>
     post<SetLocalPortResult>(`/api/ports/local/${encodeURIComponent(name)}`, { port_base }),
+  about: () => get<AboutInfo>("/api/about"),
+  deploy: (body: {
+    host: string;
+    user?: string;
+    suffix?: string;
+    mode?: string;
+    no_bootstrap?: boolean;
+  }) => post<OpResult>("/api/deploy", body),
+  undeploy: (body: {
+    host: string;
+    user?: string;
+    suffix?: string;
+    mode?: string;
+    keep_files?: boolean;
+  }) => post<OpResult>("/api/undeploy", body),
+  deployStream: (
+    body: {
+      host: string;
+      user?: string;
+      suffix?: string;
+      mode?: string;
+      no_bootstrap?: boolean;
+    },
+    handlers: StreamHandlers,
+  ) => postStream("/api/deploy?stream=1", body, handlers),
+  undeployStream: (
+    body: {
+      host: string;
+      user?: string;
+      suffix?: string;
+      mode?: string;
+      keep_files?: boolean;
+    },
+    handlers: StreamHandlers,
+  ) => postStream("/api/undeploy?stream=1", body, handlers),
 };

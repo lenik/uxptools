@@ -6,7 +6,6 @@ export default function ChannelTable({ channels }: { channels: Channel[] }) {
   const columns: Column<Channel>[] = [
     { id: "tier", header: "Tier", sortValue: (c) => c.tier, cell: (c) => <span className="mono">{c.tier}</span> },
     { id: "label", header: "Protocol", sortValue: (c) => c.label || "", cell: (c) => c.label },
-    { id: "priority", header: "Priority", sortValue: (c) => c.priority || "", cell: (c) => c.priority },
     {
       id: "port",
       header: "Local SOCKS",
@@ -18,6 +17,36 @@ export default function ChannelTable({ channels }: { channels: Channel[] }) {
       header: "Remote",
       sortValue: (c) => c.remotePort ?? c.remote_port ?? 0,
       cell: (c) => <span className="mono">:{c.remotePort ?? c.remote_port ?? "—"}</span>,
+    },
+    {
+      id: "pid",
+      header: "PID",
+      sortValue: (c) => c.pid ?? 0,
+      cell: (c) => <span className="mono">{c.pid ?? "—"}</span>,
+    },
+    {
+      id: "process",
+      header: "Process",
+      sortValue: (c) => c.process || "",
+      cell: (c) => <span className="mono">{c.process || "—"}</span>,
+    },
+    {
+      id: "conn",
+      header: "Reqs",
+      sortValue: (c) => c.connections ?? 0,
+      cell: (c) => <span className="mono">{c.connections ?? 0}</span>,
+    },
+    {
+      id: "rx",
+      header: "RX",
+      sortValue: (c) => c.rx_bytes ?? c.rxBytes ?? 0,
+      cell: (c) => <span className="mono">{c.rx_human || c.rxHuman || "—"}</span>,
+    },
+    {
+      id: "tx",
+      header: "TX",
+      sortValue: (c) => c.tx_bytes ?? c.txBytes ?? 0,
+      cell: (c) => <span className="mono">{c.tx_human || c.txHuman || "—"}</span>,
     },
     {
       id: "latency",
@@ -36,7 +65,6 @@ export default function ChannelTable({ channels }: { channels: Channel[] }) {
         <StatusBadge state={c.listening ? "up" : "down"}>{c.listening ? "UP" : "DOWN"}</StatusBadge>
       ),
     },
-    { id: "detail", header: "Detail", sortValue: (c) => c.summary || "", cell: (c) => <span className="muted">{c.summary}</span> },
   ];
 
   return (
