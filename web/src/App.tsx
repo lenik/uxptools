@@ -2,6 +2,7 @@ import { Activity, Box, Cable, ChevronDown, Info, Server, Stethoscope } from "lu
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api, type KnownRemote, type LocalSummary } from "./api/client";
+import BrandMark from "./components/BrandMark";
 import LocaleSwitcher from "./components/LocaleSwitcher";
 import ThemeSwitcher from "./components/ThemeSwitcher";
 import { useLocale } from "./i18n/LocaleContext";
@@ -35,20 +36,13 @@ export default function App() {
     <div className="shell">
       <aside className="rail">
         <div className="brand">
-          <span className="brand-mark" />
+          <BrandMark />
           <div>
             <div className="brand-name">uxp</div>
             <div className="brand-sub">{t("brand.sub")}</div>
           </div>
         </div>
         <nav className="rail-nav">
-          <div className="nav-section">
-            <NavLink to="/ports" className={({ isActive }) => (isActive ? "active" : "")}>
-              <Cable size={16} aria-hidden />
-              {t("nav.ports")}
-            </NavLink>
-          </div>
-
           <div className="nav-section">
             <div className="nav-row-head">
               <NavLink
@@ -148,6 +142,13 @@ export default function App() {
           </div>
 
           <div className="nav-section">
+            <NavLink to="/ports" className={({ isActive }) => (isActive ? "active" : "")}>
+              <Cable size={16} aria-hidden />
+              {t("nav.ports")}
+            </NavLink>
+          </div>
+
+          <div className="nav-section">
             <NavLink to="/about" className={({ isActive }) => (isActive ? "active" : "")}>
               <Info size={16} aria-hidden />
               {t("nav.about")}
@@ -159,7 +160,6 @@ export default function App() {
             <LocaleSwitcher />
             <ThemeSwitcher />
           </div>
-          <div className="mono rail-ports">web :4499 · api :2499</div>
         </div>
       </aside>
       <div className="main-col">
