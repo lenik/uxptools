@@ -3,6 +3,13 @@ vendor/ss-v2ray-plugin
 vendor/*.zip
 **/log/
 **/.run/
-instance/*/.env
 *.pyc
 __pycache__/
+instance/
+web/node_modules/
+web/dist/
+.cursor/
+*.egg-info/
+.eggs/
+dist/
+build/

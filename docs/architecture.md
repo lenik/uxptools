@@ -1,56 +1,66 @@
-# youshape (uxp) architecture
+# uxptools architecture
 
-Shortcut **uxp**. Docker images based on `b4f-debian:trixie`.
+## Product
 
-## Containers
+**uxptools** configures and operates multi-tier proxy instances. Tools do **not** implement proxy protocols; they generate config, deploy, monitor, and diagnose.
 
-| Image | Role |
+| Entry | Role |
 |-------|------|
-| `uxpserv:1.0` | 5 remote proxies (`:10527`…`:50527`) |
-| `uxplocal:1.0` | 5 local SOCKS (`:5271`…`:5275`) + **proxy-router** (`:1080`) |
+| `uxpsetup` | wxPython GUI setup / uninstall (`-b` → batch like `uxpinstall`, `-u` uninstall mode) |
+| `uxpinstall` | CLI setup / deploy / **uninstall** (`-u`) |
+| `uxpmon` | Monitor **uxplocal** (`CODE` → `/home/instance/uxplocal.CODE`) |
+| `uxpdiag` | Diagnose **uxpserv** (`CODE` → `/home/instance/uxpserv.CODE`) |
+| `web/` | Node/React console — web :4499 + backend :2499 ([web/](../web/)) |
 
-## Repo layout
+Shared library: `uxp/`. Skeletons: `template/{uxplocal,uxpserv}/`.
 
-```text
-instance/
-  uxpserv.1/     # deployable server instance (Makefile + compose + conf + log)
-  uxplocal.1/    # deployable local instance
-subprojects/
-  acquisync/     # static site
-  luci-app-hosts/
-  proxy-router/  # priority SOCKS failover + JSONL stats
-docker/
-  uxpserv/       # Dockerfile + entrypoint
-  uxplocal/
-scripts/
-  openwrt/ban2/  # OpenWrt install / DNS tunnel / redir
-  render-*.sh
-docs/
-vendor/          # xray, ss-v2ray-plugin (make vendor)
-```
+## Bare ≈ Docker image
 
-## proxy-router priorities
+**`MODE=bare` runs the same stack as [`docker/uxpserv/Dockerfile`](../docker/uxpserv/Dockerfile)** (ss-server + v2ray-plugin + xray + same `conf/`), on the host via user systemd instead of the container entrypoint.
 
-| Port | Priority |
-|------|----------|
-| 5271 | low |
-| 5272 | medium |
-| 5273 | medium |
-| 5274 | high |
-| 5275 | high |
+Bare needs **extra environment checks** and conflict resolution (default `shadowsocks-libev` unit, port clashes, `nft` PATH, cloud firewall, Reality `dest`, small-RAM → prefer bare). See [bare-vs-docker.md](bare-vs-docker.md).
 
-Prefer healthy **high**, then medium, then low. Logs: `log/proxy-router/{health,events}.jsonl`.
+## Instances
 
-## Typical flow
+Live under `/home/instance/` only:
+
+| Path | Runtime |
+|------|---------|
+| `uxpserv.<suffix>` | `MODE=docker` compose **or** `MODE=bare` user systemd + **nftconf** |
+| `uxplocal.<suffix>` | `MODE=docker` **or** `MODE=bare` (ss-local/xray/proxy-router) |
+| `backup/<ts>-<name>/` | Before regenerate/overwrite |
+
+Docker instances are **not** wrapped in systemd. Same Makefile API: `prepare up down restart status logs` (+ `nft` on serv).
+
+## Channels (10)
+
+Local SOCKS: `PORT_BASE * 10 + tier` (e.g. `5018` → `:50181`–`:50190`). Router: `PORT_BASE * 10` (`:50180`).
+
+Remote listen: `10000 + 527 * tier` (tier4 public front remains `:443`).
+
+| Tier | Remote | Tech | priority |
+|------|--------|------|----------|
+| 1 | :10527 | SS AEAD | low |
+| 2 | :11054 | SS xchacha | low |
+| 3 | :11581 | SS+WS | medium |
+| 4 | :443 WSS (:12108 backend) | SS+WSS | high |
+| 5 | :12635 | VLESS Reality | high |
+| 6 | :13162 | SS2022 (xray) | medium |
+| 7 | :13689 | VMess+WS | medium |
+| 8 | :14216 | VLESS+WS | high |
+| 9 | :14743 | Trojan | high |
+| 10 | :15270 | VLESS+gRPC | high |
+| R | — | proxy-router on local `PORT_BASE*10` | — |
+
+## Deploy / uninstall
 
 ```bash
-make vendor && make build
-make -C instance/uxplocal.1 up    # or: make up-local
-# point apps at socks5://127.0.0.1:1080  (router) or :5275 directly
+uxpinstall deploy serv --host jp1 --user lenik2017 --mode bare --suffix 1
+uxpinstall -u --host jp1 --user lenik2017 --mode bare --suffix 1   # or: uninstall serv ...
+uxpsetup -b deploy serv --host jp1 --mode bare                     # batch = uxpinstall
+uxpsetup -u --host jp1 --mode bare                                 # GUI uninstall mode
 ```
 
-Server (on kr1 / REMOTE host):
+## Legacy
 
-```bash
-make -C instance/uxpserv.1 build up
-```
+`client/` + `server/` remain reference material. Do not bind legacy host `:5271`–`:5275` from Docker instances.

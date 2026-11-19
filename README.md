@@ -1,74 +1,50 @@
-# youshape (uxp)
+# uxptools
 
-Dockerized multi-tier proxy (**uxpserv** / **uxplocal**) + AcquiSync + OpenWrt helpers.
+配置 / 部署 / 监控 / 诊断工具集。**不实现** proxy 协议本身；生成并管理 `/home/instance/{uxplocal,uxpserv}.*`。
 
-Base image: `b4f-debian:bookworm` (override `REGISTRY` / `BASE_IMAGE`).
-
-## Quick start (local)
-
-```bash
-make vendor
-make build
-cp -n instance/uxplocal.2/.env.example instance/uxplocal.2/.env
-make -C instance/uxplocal.2 up
-# uxplocal.2 → s1: host SOCKS :50281–:50285 , router :50280
-# uxplocal.1 → kr1: host SOCKS :50181–:50185 , router :50180
-# never binds legacy :5271–:5275
-```
-
-## Server instance
-
-```bash
-cp -n instance/uxpserv.1/.env.example instance/uxpserv.1/.env
-make -C instance/uxpserv.1 build up
-# listens :10527 :20527 :30527 :40527 :50527
-```
-
-## Layout
-
-| Path | Role |
+| 命令 | 作用 |
 |------|------|
-| `instance/uxplocal.1` | → kr1; host `:50181`–`:50185` + `:50180` |
-| `instance/uxplocal.2` | → s1; host `:50281`–`:50285` + `:50280` |
-| `instance/uxpserv.1` | remote 5× services |
-| `subprojects/proxy-router` | priority failover + JSONL logs |
-| `subprojects/acquisync` | site |
-| `subprojects/luci-app-hosts` | LuCI hosts editor |
-| `docker/` | image build |
-| `scripts/openwrt/ban2` | ban2 install / DNS-tunnel / redir |
-| `vendor/` | `make vendor` binaries |
-| `docs/` | design notes |
+| `uxpsetup` | GUI 安装/卸载（`-b` 批处理=uxpinstall；`-u` 卸载模式） |
+| `uxpinstall` | CLI：create / deploy / **uninstall** / nft / … |
+| `uxpmon [CODE]` | 盯 **local** → `uxplocal.CODE` |
+| `uxpdiag [CODE]` | 盯 **serv** → `uxpserv.CODE` |
+| `web/` | Web 控制台（monitor + diagnose；:4499 + backend :2499） |
 
-See [docs/architecture.md](docs/architecture.md).
+内部库：[`uxp/`](uxp/)。模板：[`template/`](template/)。
 
-## Channels
+## Bare ≈ Docker
 
-Remote ports fixed (`:10527`…`:50527`). Local host ports are per-instance (`5018x` / `5028x`):
+`MODE=bare` 与 [`docker/uxpserv/Dockerfile`](docker/uxpserv/Dockerfile) **同一套运行时**（ss-server / v2ray-plugin / xray + 同一 `conf/`），只是跑在宿主机 systemd 上。裸机需要更多环境检查与冲突处理，见 [docs/bare-vs-docker.md](docs/bare-vs-docker.md)。
 
-| Tier | uxplocal.1 | uxplocal.2 | Remote | Tech | router priority |
-|------|------------|------------|--------|------|-----------------|
-| 1 | :50181 | :50281 | :10527 | SS AEAD | low |
-| 2 | :50182 | :50282 | :20527 | SS xchacha | medium |
-| 3 | :50183 | :50283 | :30527 | SS+WS | medium |
-| 4 | :50184 | :50284 | :443 WSS | SS+WSS | high |
-| 5 | :50185 | :50285 | :50527 | Reality | high |
-| R | :50180 | :50280 | — | proxy-router | — |
-
-Passwords live in `instance/*/conf/tiers/` (keep in sync across serv/local).
-
-## OpenWrt (ban2)
+## 快速开始
 
 ```bash
-make openwrt-install
-make openwrt-test
+export PYTHONPATH=$PWD
+./bin/uxpinstall deploy serv --host jp1 --user lenik2017 --mode bare --suffix 1
+./bin/uxpinstall -u --host jp1 --user lenik2017 --mode bare --suffix 1   # 卸载 serv
+./bin/uxpsetup -b list local                                            # batch → uxpinstall
+./bin/uxpsetup -u --host jp1 --mode bare                                # GUI 卸载模式
+
+./bin/uxpinstall create local --suffix 4 --remote jp1 --port-base 5048
+make -C /home/instance/uxplocal.4 up
+./bin/uxpmon 4 --json
 ```
 
-## Config source of truth
+Web：
 
-| Path | Role |
-|------|------|
-| `instance/*/.env` | **active** — `REMOTE`, `PORT_BASE` (→ SOCKS `:${PORT_BASE}1..5`, router `:${PORT_BASE}0`) |
-| `instance/*/conf/tiers/` | passwords / plugin / remote port overrides |
-| `client/`, `server/`, root `.env` | **legacy** systemd → `~/.ss` / bare install; not used by Docker |
+```bash
+cd web && pnpm install && pnpm dev
+# web http://127.0.0.1:4499  backend http://127.0.0.1:2499
+```
 
-Rendered `conf/ssl*.json` contain concrete ports — regenerate with `make prepare`, do not hand-edit.
+## 布局
+
+```text
+uxp/           Python 共享库
+bin/           开发用入口
+template/      生成实例的骨架
+web/           Node/React 前端 + Express backend
+debian/        uxptools 打包
+docker/        uxpserv / uxplocal 镜像
+docs/          architecture + bare-vs-docker
+```

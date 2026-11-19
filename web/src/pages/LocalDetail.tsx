@@ -1,0 +1,347 @@
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  Play,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  ScrollText,
+  Radar,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import {
+  api,
+  type LocalStatus,
+  type LogsResult,
+  type ProbeResult,
+} from "../api/client";
+import ChannelTable from "../components/ChannelTable";
+import LogViewer from "../components/LogViewer";
+import OpBar from "../components/OpBar";
+import ProbeTable from "../components/ProbeTable";
+import StatusBadge from "../components/StatusBadge";
+import TierDots from "../components/TierDots";
+
+export default function LocalDetailPage() {
+  const { name: rawName } = useParams();
+  const [params, setParams] = useSearchParams();
+  const name = decodeURIComponent(rawName || "");
+  const code = name.replace(/^uxplocal\./, "");
+
+  const [data, setData] = useState<LocalStatus | null>(null);
+  const [probe, setProbe] = useState<ProbeResult | null>(null);
+  const [logs, setLogs] = useState<LogsResult | null>(null);
+  const [opMsg, setOpMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const probeOnce = useRef(params.get("probe") === "1");
+
+  const refresh = useCallback(async () => {
+    if (!code) return;
+    setErr(null);
+    try {
+      const d = await api.mon(code);
+      setData(d);
+    } catch (e) {
+      setErr(String(e));
+    }
+  }, [code]);
+
+  useEffect(() => {
+    setProbe(null);
+    setLogs(null);
+    setOpMsg(null);
+    void refresh();
+    const t = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  async function life(action: string) {
+    if (!data) return;
+    setBusy(true);
+    setOpMsg(null);
+    setErr(null);
+    try {
+      if (action === "probe") {
+        const r = await api.probe(code);
+        setProbe(r);
+        setLogs(null);
+        setOpMsg(
+          r.error
+            ? `Probe: ${r.error}`
+            : `Probe: ${r.summary?.ok}/${r.summary?.total} ok (${r.summary?.okRate ?? 0}%)`,
+        );
+      } else if (action === "logs") {
+        const r = (await api.life(data.name, "logs")) as LogsResult;
+        setLogs(r);
+        setProbe(null);
+        setOpMsg(`Loaded ${r.files?.length || 0} log files`);
+      } else {
+        const r = (await api.life(data.name, action)) as {
+          ok?: boolean;
+          out?: string;
+          err?: string;
+          code?: number;
+        };
+        setOpMsg(
+          r.ok || r.code === 0
+            ? `${action} OK`
+            : `${action} failed (rc=${r.code})\n${r.err || r.out || ""}`,
+        );
+        await refresh();
+      }
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!probeOnce.current || !data || busy) return;
+    probeOnce.current = false;
+    setParams({}, { replace: true });
+    void (async () => {
+      setBusy(true);
+      try {
+        const r = await api.probe(code);
+        setProbe(r);
+        setOpMsg(
+          r.error
+            ? `Probe: ${r.error}`
+            : `Probe: ${r.summary?.ok}/${r.summary?.total} ok (${r.summary?.okRate ?? 0}%)`,
+        );
+      } catch (e) {
+        setErr(String(e));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, [data?.name, busy, code, setParams]);
+
+  const ok = !!data?.health?.ok;
+  const complete = !!data?.health?.complete;
+
+  if (!name) {
+    return <div className="err">Missing local name</div>;
+  }
+
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <p className="crumb">
+            <Link to="/">Monitor</Link>
+            <span aria-hidden> / </span>
+            <span className="mono">{name}</span>
+          </p>
+          <h1>
+            <Activity size={26} aria-hidden />
+            {name}
+          </h1>
+          <p>{data?.health?.headline || "Loading…"}</p>
+          {data?.path && <p className="muted mono">{data.path}</p>}
+        </div>
+        <div className="toolbar">
+          <button className="btn" onClick={() => void refresh()} disabled={busy}>
+            <RefreshCw size={14} aria-hidden />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {err && (
+        <div className="err">
+          <AlertCircle size={16} aria-hidden />
+          {err}
+        </div>
+      )}
+      {opMsg && (
+        <div className="ok-msg">
+          <CheckCircle2 size={16} aria-hidden />
+          {opMsg}
+        </div>
+      )}
+
+      {!data ? (
+        <p className="muted">Loading report…</p>
+      ) : (
+        <div className="panel detail">
+          <div className="page-head" style={{ marginBottom: 12 }}>
+            <div>
+              <StatusBadge state={ok ? "up" : "down"}>
+                {ok ? (complete ? "HEALTHY" : "UP") : "DOWN"}
+              </StatusBadge>
+              <div style={{ marginTop: 10 }}>
+                <TierDots channels={data.channels || []} router={data.router} />
+              </div>
+            </div>
+            <OpBar
+              busy={busy}
+              actions={[
+                {
+                  id: "up",
+                  label: "Start (up)",
+                  primary: !ok,
+                  disabled: ok,
+                  icon: Play,
+                  onClick: () => void life("up"),
+                },
+                {
+                  id: "down",
+                  label: "Stop (down)",
+                  danger: true,
+                  icon: Power,
+                  onClick: () => void life("down"),
+                },
+                {
+                  id: "restart",
+                  label: "Restart",
+                  icon: RotateCcw,
+                  onClick: () => void life("restart"),
+                },
+                {
+                  id: "probe",
+                  label: "Probe",
+                  icon: Radar,
+                  onClick: () => void life("probe"),
+                },
+                {
+                  id: "logs",
+                  label: "View logs",
+                  icon: ScrollText,
+                  onClick: () => void life("logs"),
+                },
+                {
+                  id: "status",
+                  label: "Status",
+                  icon: Activity,
+                  onClick: () => void life("status"),
+                },
+              ]}
+            />
+          </div>
+
+          <section className="section">
+            <h2>Overview</h2>
+            <dl className="kv">
+              <div>
+                <dt>Mode</dt>
+                <dd>{data.mode}</dd>
+              </div>
+              <div>
+                <dt>Remote</dt>
+                <dd className="mono">{data.remote || "—"}</dd>
+              </div>
+              <div>
+                <dt>PORT_BASE</dt>
+                <dd className="mono">{data.port_base}</dd>
+              </div>
+              <div>
+                <dt>Channels</dt>
+                <dd>
+                  {data.health?.channelsUp ?? data.health?.channels_up}/
+                  {data.health?.channelsTotal ?? data.health?.channels_total} up
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="section">
+            <h2>Channels</h2>
+            <ChannelTable channels={data.channels || []} />
+          </section>
+
+          <section className="section">
+            <h2>Smart router</h2>
+            {data.router ? (
+              <dl className="kv">
+                <div>
+                  <dt>Listen</dt>
+                  <dd className="mono">:{data.router.port}</dd>
+                </div>
+                <div>
+                  <dt>State</dt>
+                  <dd>
+                    <StatusBadge state={data.router.listening ? "up" : "down"}>
+                      {data.router.listening ? "UP" : "DOWN"}
+                    </StatusBadge>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Current path</dt>
+                  <dd>
+                    {data.router.selectionLabel ||
+                      data.router.selection_label ||
+                      data.router.selection ||
+                      "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Summary</dt>
+                  <dd>{data.router.summary}</dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="muted">Router disabled or not reported</p>
+            )}
+          </section>
+
+          {probe && (
+            <section className="section">
+              <h2>
+                <Radar size={16} aria-hidden />
+                Probe results
+                {probe.summary && (
+                  <span className="muted" style={{ fontWeight: 400, marginLeft: 8 }}>
+                    {probe.summary.ok}/{probe.summary.total} · {probe.summary.okRate}% ·{" "}
+                    {probe.attempts || 3} attempts each
+                  </span>
+                )}
+              </h2>
+              <ProbeTable rows={probe.results || []} />
+            </section>
+          )}
+
+          {logs && (
+            <section className="section">
+              <h2>
+                <ScrollText size={16} aria-hidden />
+                Logs
+              </h2>
+              <LogViewer files={logs.files || []} />
+            </section>
+          )}
+
+          <details className="section fold runtime-fold">
+            <summary>
+              <h2 style={{ display: "inline" }}>Runtime status (parsed)</h2>
+            </summary>
+            {data.serviceParsed?.dockerRows?.length ? (
+              <>
+                <h3 className="subh">Container</h3>
+                <pre className="log-pre">{data.serviceParsed.dockerRows.join("\n")}</pre>
+              </>
+            ) : null}
+            {data.serviceParsed?.listenLines?.length ? (
+              <>
+                <h3 className="subh">Host listen sockets</h3>
+                <ul className="result-list mono">
+                  {data.serviceParsed.listenLines.map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {!data.serviceParsed?.dockerRows?.length &&
+              !data.serviceParsed?.listenLines?.length && (
+                <pre className="log-pre">{data.service || "(empty)"}</pre>
+              )}
+          </details>
+        </div>
+      )}
+    </div>
+  );
+}

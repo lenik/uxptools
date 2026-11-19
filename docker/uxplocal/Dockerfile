@@ -1,4 +1,4 @@
-# youshape / uxp — local SOCKS clients (5 tiers) + proxy-router
+# youshape / uxp — local SOCKS clients (10 tiers) + proxy-router
 # note: tag "trixie" on this registry is actually ubuntu-focal (glibc 2.31) —
 # v2ray-plugin needs >=2.32/2.34, so use real Debian bookworm.
 ARG BASE=b4f-debian:bookworm

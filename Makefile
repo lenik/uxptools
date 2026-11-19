@@ -1,30 +1,42 @@
 # youshape (uxp) — Docker-based proxy stack
 SHELL := /bin/bash
 
+# Build-time base image registry (separate from publish zot).
 REGISTRY ?= 115.230.127.2:1244
-BASE_IMAGE ?= $(REGISTRY)/b4f-debian:trixie
+BASE_IMAGE ?= $(REGISTRY)/b4f-debian:bookworm
+# Publish target: s1 zot OCI registry
+ZOT ?= 115.230.127.131:2828
+INSTANCE_ROOT ?= /home/instance
 
-.PHONY: help vendor build build-uxpserv build-uxplocal \
+.PHONY: help vendor build build-uxpserv build-uxplocal push \
 	up-local down-local up-serv \
-	sync-s1 pull-s1 \
+	sync-s1 sync-a10 pull-s1 \
 	openwrt-install openwrt-test docs
 
 help:
 	@echo "youshape / uxp"
 	@echo "  make vendor           - fetch xray (+ plugin) into vendor/"
 	@echo "  make build            - build uxpserv:1.0 + uxplocal:1.0"
-	@echo "  make sync-s1          - rsync sources → s1:/home/instance/youshape + uxpserv.1"
-	@echo "  make pull-s1          - rsync s1 uxpserv.1 → instance/ (+ /home/instance/)"
-	@echo "  make up-local         - instance/uxplocal.1 up"
-	@echo "  make up-serv          - instance/uxpserv.1 up"
-	@echo "  make openwrt-install  - scripts/openwrt/ban2 → ban2"
-	@echo "Layout: instance/  subprojects/  docker/  scripts/  docs/  vendor/"
+	@echo "  make push             - push images → \$$ZOT (s1 zot :2828)"
+	@echo "  make sync-s1          - rsync scripts+instances → s1:/home/instance/"
+	@echo "  make sync-a10         - rsync scripts+uxpserv.1 → a10:/home/instance/"
+	@echo "  make pull-s1          - rsync s1 uxpserv.1 → \$$INSTANCE_ROOT"
+	@echo "  make up-local         - \$$INSTANCE_ROOT/uxplocal.1 up"
+	@echo "  make up-serv          - \$$INSTANCE_ROOT/uxpserv.1 up"
+	@echo "Layout: \$$INSTANCE_ROOT/{uxplocal.*,uxpserv.1}  template/  docker/  uxp/  web/"
+	@echo "Ports:  .1→kr1 :5018x  .2→s1 :5028x  .3→a10 :5038x  .4→jp1 :5048x"
 
 sync-s1:
 	./scripts/sync-uxpserv-to-s1.sh
 
+sync-a10:
+	./scripts/sync-uxpserv-to-a10.sh
+
 pull-s1:
 	./scripts/sync-uxpserv-from-s1.sh
+
+push:
+	./scripts/push-images-to-zot.sh
 
 vendor:
 	./scripts/fetch-bins.sh
@@ -44,13 +56,13 @@ build-uxplocal: vendor
 	  -f docker/uxplocal/Dockerfile .
 
 up-local:
-	$(MAKE) -C instance/uxplocal.1 up
+	$(MAKE) -C $(INSTANCE_ROOT)/uxplocal.1 up
 
 down-local:
-	$(MAKE) -C instance/uxplocal.1 down
+	$(MAKE) -C $(INSTANCE_ROOT)/uxplocal.1 down
 
 up-serv:
-	$(MAKE) -C instance/uxpserv.1 up
+	$(MAKE) -C $(INSTANCE_ROOT)/uxpserv.1 up
 
 openwrt-install:
 	$(MAKE) -C scripts/openwrt/ban2 install

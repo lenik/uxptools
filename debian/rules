@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+export PYBUILD_NAME=uxptools
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_install:
+	dh_auto_install
+	mkdir -p debian/uxptools/usr/share/uxptools
+	cp -a template debian/uxptools/usr/share/uxptools/
+	cp -a scripts debian/uxptools/usr/share/uxptools/ 2>/dev/null || true

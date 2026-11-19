@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+/**
+ * uxptools backend API — consumes structured JSON from uxp.report / uxpmon / uxpdiag.
+ */
+import cors from "cors";
+import express from "express";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { adaptLocalReport, adaptServReport } from "./parse.js";
+import { probeAll } from "./probe.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = process.env.UXP_REPO || path.resolve(__dirname, "../..");
+const INSTANCE_ROOT = process.env.UXP_INSTANCE_ROOT || "/home/instance";
+const PORT = Number(process.env.UXP_BACKEND_PORT || process.env.UXPMAN_PORT || 2499);
+const BIN = path.join(ROOT, "bin");
+const PY = process.env.UXP_PYTHON || "python3";
+
+function run(cmd, args, opts = {}) {
+  return new Promise((resolve) => {
+    const env = {
+      ...process.env,
+      PYTHONPATH: ROOT,
+      UXP_REPO: ROOT,
+    };
+    const child = spawn(cmd, args, { env, cwd: ROOT, ...opts });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("close", (code) => resolve({ code, out, err }));
+  });
+}
+
+function uxpBin(name) {
+  const local = path.join(BIN, name);
+  if (fs.existsSync(local)) return local;
+  return name;
+}
+
+async function pyReport(args) {
+  return run(PY, ["-m", "uxp.report", ...args]);
+}
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: "2mb" }));
+
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, root: INSTANCE_ROOT, repo: ROOT });
+});
+
+app.get("/api/instances", async (_req, res) => {
+  const r = await pyReport(["locals", "--root", INSTANCE_ROOT]);
+  // prefer structured locals; fall back to dir scan
+  let locals = [];
+  try {
+    const parsed = JSON.parse(r.out || "[]");
+    if (Array.isArray(parsed)) locals = parsed;
+  } catch {
+    /* ignore */
+  }
+  const serv = [];
+  const localNames = [];
+  try {
+    for (const name of fs.readdirSync(INSTANCE_ROOT)) {
+      const p = path.join(INSTANCE_ROOT, name);
+      if (!fs.statSync(p).isDirectory()) continue;
+      if (name.startsWith("uxplocal.")) localNames.push(name);
+      if (name.startsWith("uxpserv.")) serv.push(name);
+    }
+  } catch (e) {
+    return res.status(500).json({ error: String(e) });
+  }
+  if (!locals.length) {
+    locals = localNames.sort().map((name) => ({ name, label: name, target: null }));
+  }
+  const rem = await pyReport(["remotes", "--root", INSTANCE_ROOT]);
+  let remotes = [];
+  try {
+    remotes = JSON.parse(rem.out || "[]");
+  } catch {
+    remotes = [];
+  }
+  res.json({
+    local: locals,
+    localNames: localNames.sort(),
+    serv: serv.sort(),
+    remotes: Array.isArray(remotes) ? remotes : [],
+  });
+});
+
+app.get("/api/remotes", async (_req, res) => {
+  const r = await pyReport(["remotes", "--root", INSTANCE_ROOT]);
+  try {
+    res.json(JSON.parse(r.out || "[]"));
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.get("/api/mon", async (_req, res) => {
+  // list poll: skip latency probe (selected detail / probe endpoint still probe)
+  const r = await run(uxpBin("uxpmon"), ["--all", "--json", "--no-probe", "--root", INSTANCE_ROOT]);
+  try {
+    const arr = JSON.parse(r.out || "[]");
+    res.json((Array.isArray(arr) ? arr : []).map(adaptLocalReport));
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.get("/api/mon/:code", async (req, res) => {
+  const args = [req.params.code, "--json", "--root", INSTANCE_ROOT];
+  if (req.query.probe === "0" || req.query.noprobe === "1") args.splice(1, 0, "--no-probe");
+  const r = await run(uxpBin("uxpmon"), args);
+  try {
+    res.json(adaptLocalReport(JSON.parse(r.out || "{}")));
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.get("/api/diag/:code", async (req, res) => {
+  const args = [req.params.code, "--json", "--root", INSTANCE_ROOT];
+  if (req.query.host) {
+    args.length = 0;
+    args.push(req.params.code, "--json", "--root", INSTANCE_ROOT, "--host", String(req.query.host));
+    if (req.query.user) args.push("--user", String(req.query.user));
+  }
+  const r = await run(uxpBin("uxpdiag"), args);
+  try {
+    res.json(adaptServReport(JSON.parse(r.out || "{}")));
+  } catch {
+    res.json(
+      adaptServReport({
+        report_version: 1,
+        role: "serv",
+        remote: true,
+        host: req.query.host,
+        path: `${INSTANCE_ROOT}/uxpserv.${req.params.code}`,
+        rc: r.code,
+        output: r.out || r.err,
+        health: { ok: false, headline: r.err || "parse failed" },
+      }),
+    );
+  }
+});
+
+app.post("/api/life/:name/:action", async (req, res) => {
+  const { name, action } = req.params;
+  const allowed = ["up", "down", "restart", "status", "prepare", "logs"];
+  if (!allowed.includes(action)) {
+    return res.status(400).json({ error: "bad action" });
+  }
+  if (action === "logs") {
+    const tail = String(req.query.tail || req.body?.tail || 120);
+    const logDir = path.join(INSTANCE_ROOT, name, "log");
+    const files = [];
+    try {
+      for (const f of fs.readdirSync(logDir)) {
+        const fp = path.join(logDir, f);
+        if (!fs.statSync(fp).isFile()) continue;
+        const content = fs.readFileSync(fp, "utf8").split(/\r?\n/).slice(-Number(tail)).join("\n");
+        files.push({ file: f, content });
+      }
+      const pr = path.join(logDir, "proxy-router");
+      if (fs.existsSync(pr)) {
+        for (const f of fs.readdirSync(pr)) {
+          const fp = path.join(pr, f);
+          if (!fs.statSync(fp).isFile()) continue;
+          const content = fs.readFileSync(fp, "utf8").split(/\r?\n/).slice(-Number(tail)).join("\n");
+          files.push({ file: `proxy-router/${f}`, content });
+        }
+      }
+    } catch (e) {
+      return res.status(500).json({ error: String(e) });
+    }
+    return res.json({ name, files });
+  }
+  const r = await run(uxpBin("uxpinstall"), ["--root", INSTANCE_ROOT, action, name]);
+  res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
+});
+
+app.post("/api/nft/:name/:action", async (req, res) => {
+  const { name, action } = req.params;
+  if (!["generate", "check", "load", "status", "unload"].includes(action)) {
+    return res.status(400).json({ error: "bad nft action" });
+  }
+  if (action === "unload") {
+    const conf = path.join(INSTANCE_ROOT, name, "conf", "nftconf.conf");
+    const r = await run("sudo", ["nftconf", "unload", conf]);
+    return res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
+  }
+  const r = await run(uxpBin("uxpinstall"), ["--root", INSTANCE_ROOT, "nft", action, name]);
+  res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
+});
+
+app.get("/api/ports", async (_req, res) => {
+  const r = await run(PY, ["-m", "uxp.ports", "--root", INSTANCE_ROOT, "get"]);
+  try {
+    res.json(JSON.parse(r.out || "{}"));
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.post("/api/ports/server/:tier", async (req, res) => {
+  const tier = String(req.params.tier);
+  const port = req.body?.remote_port ?? req.body?.port;
+  if (port == null) return res.status(400).json({ error: "remote_port required" });
+  const args = [
+    "-m",
+    "uxp.ports",
+    "--root",
+    INSTANCE_ROOT,
+    "set-server",
+    tier,
+    "--port",
+    String(port),
+  ];
+  if (req.body?.backend_port != null) {
+    args.push("--backend-port", String(req.body.backend_port));
+  }
+  if (req.body?.sync_locals === false) args.push("--no-sync");
+  const r = await run(PY, args);
+  try {
+    const out = JSON.parse(r.out || "{}");
+    res.status(r.code === 0 ? 200 : 500).json({ ...out, ok: r.code === 0, err: r.err || undefined });
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.post("/api/ports/local/:name", async (req, res) => {
+  const name = req.params.name;
+  const pb = req.body?.port_base ?? req.body?.portBase;
+  if (pb == null) return res.status(400).json({ error: "port_base required" });
+  const args = [
+    "-m",
+    "uxp.ports",
+    "--root",
+    INSTANCE_ROOT,
+    "set-local",
+    name,
+    "--port-base",
+    String(pb),
+  ];
+  const r = await run(PY, args);
+  try {
+    const out = JSON.parse(r.out || "{}");
+    res.status(r.code === 0 ? 200 : 500).json({ ...out, ok: r.code === 0, err: r.err || undefined });
+  } catch {
+    res.status(500).json({ error: r.err || r.out, code: r.code });
+  }
+});
+
+app.post("/api/probe/:code", async (req, res) => {
+  const st = await run(uxpBin("uxpmon"), [req.params.code, "--json", "--no-probe", "--root", INSTANCE_ROOT]);
+  let info;
+  try {
+    info = adaptLocalReport(JSON.parse(st.out || "{}"));
+  } catch {
+    return res.status(500).json({ error: st.err || st.out });
+  }
+  // Only probe listening proxies (inactive channels would inflate packet loss)
+  const proxies = [
+    ...(info.channels || [])
+      .filter((c) => c.listening)
+      .map((c) => ({ kind: `t${c.tier}`, tier: c.tier, port: c.port })),
+    info.router?.listening && info.router?.port
+      ? { kind: "router", port: info.router.port }
+      : null,
+  ].filter(Boolean);
+
+  if (!proxies.length) {
+    return res.json({
+      name: info.name,
+      results: [],
+      summary: { total: 0, ok: 0, fail: 0, okRate: 0 },
+      ok: false,
+      error: "no listening SOCKS channels",
+    });
+  }
+
+  try {
+    const probed = await probeAll(proxies);
+    res.json({
+      name: info.name,
+      ...probed,
+      ok: probed.summary.ok > 0,
+    });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+const dist = path.join(__dirname, "../dist");
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get("*", (_req, res) => res.sendFile(path.join(dist, "index.html")));
+}
+
+app.listen(PORT, () => {
+  console.log(`uxp backend http://127.0.0.1:${PORT}  (repo=${ROOT})`);
+});

@@ -1,0 +1,115 @@
+{
+  "log": {
+    "loglevel": "warning"
+  },
+  "inbounds": [
+    {
+      "listen": "0.0.0.0",
+      "port": 13162,
+      "protocol": "shadowsocks",
+      "settings": {
+        "method": "2022-blake3-aes-128-gcm",
+        "password": "Y2hBbmdFaVQ2MTZhYWFhYQ==",
+        "network": "tcp,udp"
+      },
+      "tag": "ss2022"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 13689,
+      "protocol": "vmess",
+      "settings": {
+        "clients": [
+          {
+            "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72"
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": {
+          "path": "/cdn/download"
+        }
+      },
+      "tag": "vmess-ws"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 14216,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72"
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": {
+          "path": "/api/v1/resource"
+        }
+      },
+      "tag": "vless-ws"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 14743,
+      "protocol": "trojan",
+      "settings": {
+        "clients": [
+          {
+            "password": "chAngEiT9trojan"
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "tls",
+        "tlsSettings": {
+          "alpn": [
+            "http/1.1"
+          ],
+          "certificates": [
+            {
+              "certificateFile": "conf/certs/trojan.crt",
+              "keyFile": "conf/certs/trojan.key"
+            }
+          ]
+        }
+      },
+      "tag": "trojan"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 15270,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "7e1b8f8b-3a5a-43e4-9261-c76336342f72"
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "grpc",
+        "grpcSettings": {
+          "serviceName": "GunService"
+        }
+      },
+      "tag": "vless-grpc"
+    }
+  ],
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "tag": "direct"
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "block"
+    }
+  ]
+}

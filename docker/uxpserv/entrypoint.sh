@@ -1,5 +1,5 @@
 #!/bin/bash
-# uxpserv — start remote proxies from /etc/uxp (ss-*.json + optional reality)
+# uxpserv — start remote proxies from /etc/uxp (ss-*.json + xray configs)
 set -euo pipefail
 
 CONF="${UXP_CONF_DIR:-/etc/uxp}"
@@ -17,18 +17,21 @@ start_ss() {
   echo $! >/var/run/uxp/$name.pid
 }
 
+start_xray() {
+  local name=$1 conf=$2
+  [[ -f "$conf" ]] || { log "skip $name"; return 0; }
+  log "start xray $name"
+  xray run -config "$conf" >>"$LOG/$name.log" 2>&1 &
+  echo $! >/var/run/uxp/$name.pid
+}
+
 shopt -s nullglob
 for conf in "$CONF"/ss-*.json; do
   start_ss "$conf"
 done
 
-if [[ -f "$CONF/reality-server.json" ]]; then
-  log "start xray reality"
-  xray run -config "$CONF/reality-server.json" >>"$LOG/xray-reality.log" 2>&1 &
-  echo $! >/var/run/uxp/xray.pid
-else
-  log "skip xray (no reality-server.json)"
-fi
+start_xray xray-reality "$CONF/reality-server.json"
+start_xray xray-extra "$CONF/xray-extra-server.json"
 
 log "ready SITE=${UXP_SITE:-}"
 wait -n || true

@@ -1,4 +1,4 @@
-# youshape / uxp — remote proxy server (5 tiers)
+# youshape / uxp — remote proxy server (10 tiers)
 # note: tag "trixie" on this registry is actually ubuntu-focal (glibc 2.31) —
 # v2ray-plugin needs >=2.32/2.34, so use real Debian bookworm.
 ARG BASE=b4f-debian:bookworm
@@ -42,6 +42,6 @@ RUN chmod 755 /usr/local/bin/uxpserv-entrypoint \
  && mkdir -p /etc/uxp /var/log/uxp /var/run/uxp
 
 VOLUME ["/var/log/uxp", "/etc/uxp"]
-EXPOSE 10527 20527 30527 40527 50527
+EXPOSE 10527 11054 11581 12108 12635 13162 13689 14216 14743 15270
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/uxpserv-entrypoint"]

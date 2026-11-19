@@ -1,0 +1,3 @@
+template usr/share/uxptools/
+scripts/render-uxplocal-conf.sh usr/share/uxptools/scripts/
+scripts/render-uxpserv-conf.sh usr/share/uxptools/scripts/

@@ -1,0 +1,80 @@
+@import "./themes/themes.css";
+
+:root {
+  /* WorldMan web primaries (bridged aliases for existing class names) */
+  --background: hsl(340, 45%, 97%);
+  --foreground: hsl(330, 30%, 18%);
+  --primary: hsl(330, 70%, 62%);
+  --primary-foreground: hsl(0, 0%, 100%);
+  --card: hsl(0, 0%, 100%);
+  --card-foreground: hsl(330, 30%, 18%);
+  --accent: hsl(320, 55%, 92%);
+  --accent-foreground: hsl(330, 30%, 18%);
+  --muted-foreground: hsl(320, 12%, 42%);
+  --border: hsl(320, 20%, 86%);
+  --ring: hsl(330, 70%, 62%);
+  --destructive: hsl(347, 55%, 48%);
+  --success: hsl(143, 35%, 36%);
+  --warning: hsl(38, 80%, 40%);
+
+  /* App aliases → worldman tokens */
+  --bg: var(--background);
+  --bg-elev: var(--card);
+  --bg-soft: color-mix(in srgb, var(--accent) 55%, var(--card));
+  --line: var(--border);
+  --text: var(--foreground);
+  --muted: var(--muted-foreground);
+  --accent-dim: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+  --warn: var(--warning);
+  --bad: var(--destructive);
+  --good: var(--success);
+  --radius: 10px;
+  --font: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  background:
+    radial-gradient(1200px 600px at 10% -10%, color-mix(in srgb, var(--primary) 18%, transparent) 0%, transparent 55%),
+    radial-gradient(900px 500px at 100% 0%, color-mix(in srgb, var(--accent) 40%, transparent) 0%, transparent 50%),
+    var(--background);
+  color: var(--foreground);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+.icon {
+  display: inline-flex;
+  vertical-align: -0.15em;
+  flex-shrink: 0;
+}
+
+.icon-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

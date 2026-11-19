@@ -1,0 +1,14 @@
+[Unit]
+Description=Xray VLESS Reality (:50527) for AcquiSync camouflage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/xray run -c %h/.config/xray/reality.json
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65535
+
+[Install]
+WantedBy=default.target

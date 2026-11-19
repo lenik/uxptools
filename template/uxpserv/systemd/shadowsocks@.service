@@ -1,0 +1,20 @@
+[Unit]
+Description=Shadowsocks server on port %i
+Documentation=man:ss-server(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=true
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitNOFILE=32768
+EnvironmentFile=/etc/shadowsocks/%i.env
+# Plugin binary must be world-executable if using DynamicUser; prefer install-user.sh otherwise.
+ExecStart=/etc/shadowsocks/ss-server-run %i
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

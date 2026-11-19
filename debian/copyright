@@ -1,0 +1,5 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: uxptools
+Files: *
+Copyright: 2026 UXP Maintainers
+License: MIT

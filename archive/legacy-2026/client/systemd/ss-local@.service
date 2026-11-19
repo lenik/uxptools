@@ -1,0 +1,18 @@
+[Unit]
+Description=Shadowsocks local SOCKS5 (%i)
+Documentation=file://%h/.ss/README
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.ss/channels/%i.env
+Environment=PATH=/usr/bin:/bin
+# CH=${REMOTE}-${PORT_BASE}${tier}  e.g. kr1-5271 → 4.kr1.bodz.net:10527
+# local = PORT_BASE*10 + tier
+ExecStart=%h/.ss/bin/ss-local-run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

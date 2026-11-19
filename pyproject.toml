@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uxptools"
+version = "1.1.0"
+description = "UXP config / deploy / monitor / diagnose toolkit"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["wxPython>=4.2"]
+tui = ["textual>=0.40"]
+all = ["wxPython>=4.2", "textual>=0.40"]
+
+[project.scripts]
+uxpsetup = "uxp.cli_setup:main"
+uxpinstall = "uxp.cli_install:main"
+uxpmon = "uxp.cli_mon:main"
+uxpdiag = "uxp.cli_diag:main"
+
+[tool.setuptools.packages.find]
+include = ["uxp*"]
+
+[tool.setuptools.package-data]
+uxp = ["py.typed"]
