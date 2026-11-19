@@ -13,3 +13,4 @@ web/dist/
 .eggs/
 dist/
 build/
+example/
