@@ -1055,6 +1055,101 @@ button.badge-toggle:disabled {
   min-height: 180px;
 }
 
+.progress-result-panel {
+  margin-bottom: 10px;
+  max-height: min(52vh, 480px);
+  overflow: auto;
+}
+
+.progress-log-fold {
+  margin-top: 8px;
+}
+
+.progress-log-fold summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.probe-matrix-wrap {
+  overflow: auto;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.probe-matrix-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.probe-matrix .th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.probe-matrix tfoot th,
+.probe-matrix tfoot td,
+.probe-avg {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+}
+
+.probe-matrix {
+  border-collapse: collapse;
+  font-size: 11px;
+  width: max-content;
+  min-width: 100%;
+}
+
+.probe-matrix th,
+.probe-matrix td {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 6px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.probe-matrix thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card, var(--background));
+  z-index: 1;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.probe-matrix tbody th {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: var(--card, var(--background));
+  z-index: 1;
+}
+
+.probe-cell.ok {
+  color: var(--success);
+}
+
+.probe-cell.fail {
+  color: var(--destructive);
+  font-weight: 600;
+}
+
 .spin {
   animation: uxp-spin 0.9s linear infinite;
   margin-right: 8px;

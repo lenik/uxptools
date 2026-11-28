@@ -617,7 +617,11 @@ app.post("/api/probe/:code", async (req, res) => {
   }
 
   const started = Date.now();
-  const estSeconds = Math.max(20, Math.ceil((proxies.length * 20 * 3 * 8) / 16 / 1000) * 12);
+  // ~20 targets × 3 attempts × ~8s worst-case, capped by concurrency 100 / 10-per-tier
+  const estSeconds = Math.max(
+    30,
+    Math.ceil((proxies.length * 20 * 3 * 8) / Math.min(100, proxies.length * 10)),
+  );
 
   try {
     if (stream) {
@@ -650,12 +654,28 @@ app.post("/api/probe/:code", async (req, res) => {
           send("progress", { elapsedMs, etaMs, estSeconds, pct, done, total });
         },
       });
+      // Keep summary lean — full rows already streamed via `row` events (large
+      // JSON in one SSE frame is easy to drop on the client parser).
       const payload = {
         name: info.name,
-        ...probed,
+        attempts: probed.attempts,
+        targets: probed.targets,
+        concurrency: probed.concurrency,
+        summary: probed.summary,
+        results: probed.results,
         ok: probed.summary.ok > 0,
       };
-      send("summary", payload);
+      try {
+        send("summary", payload);
+      } catch {
+        send("summary", {
+          name: info.name,
+          attempts: probed.attempts,
+          summary: probed.summary,
+          results: [],
+          ok: probed.summary.ok > 0,
+        });
+      }
       send("done", {
         ok: payload.ok,
         code: payload.ok ? 0 : 1,

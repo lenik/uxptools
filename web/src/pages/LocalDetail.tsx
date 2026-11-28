@@ -16,11 +16,13 @@ import {
   type LocalStatus,
   type LogsResult,
   type ProbeResult,
+  type ProbeRow,
 } from "../api/client";
 import ChannelTable from "../components/ChannelTable";
 import LogDialog from "../components/LogDialog";
 import OpBar from "../components/OpBar";
 import ProgressDialog, { type ProgressLine } from "../components/ProgressDialog";
+import ProbeMatrix from "../components/ProbeMatrix";
 import ProbeTable from "../components/ProbeTable";
 import StatusBadge from "../components/StatusBadge";
 import TierDots from "../components/TierDots";
@@ -33,6 +35,7 @@ export default function LocalDetailPage() {
 
   const [data, setData] = useState<LocalStatus | null>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
+  const [probeRows, setProbeRows] = useState<ProbeRow[]>([]);
   const [logs, setLogs] = useState<LogsResult | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
   const [probeOpen, setProbeOpen] = useState(false);
@@ -53,6 +56,8 @@ export default function LocalDetailPage() {
     setOpMsg(null);
     setLogs(null);
     setProbeLines([]);
+    setProbeRows([]);
+    setProbe(null);
     setProbePct(1);
     setProbeEta(null);
     setProbeElapsed(0);
@@ -60,9 +65,14 @@ export default function LocalDetailPage() {
     setProbeOk(null);
     setProbeOpen(true);
     try {
-      const box: { summary: ProbeResult | null } = { summary: null };
+      const box: { summary: ProbeResult | null; rows: ProbeRow[] } = { summary: null, rows: [] };
       const { ok } = await api.probeStream(code, {
         onLine: (d) => setProbeLines((prev) => [...prev, d]),
+        onRow: (d) => {
+          const row = d as ProbeRow;
+          box.rows.push(row);
+          setProbeRows((prev) => [...prev, row]);
+        },
         onProgress: (d) => {
           setProbePct(d.pct);
           setProbeEta(d.etaMs);
@@ -71,6 +81,7 @@ export default function LocalDetailPage() {
         onSummary: (d) => {
           box.summary = d;
           setProbe(d);
+          if (d.results?.length) setProbeRows(d.results);
         },
         onDone: (d) => {
           setProbeDone(true);
@@ -78,15 +89,33 @@ export default function LocalDetailPage() {
           setProbePct(100);
           setProbeElapsed(d.elapsedMs);
           setProbeEta(0);
+          // Ensure page table has rows even if summary SSE was dropped
+          if (!box.summary && box.rows.length) {
+            const okN = box.rows.filter((r) => r.ok).length;
+            setProbe({
+              name: `uxplocal.${code}`,
+              ok: okN > 0,
+              results: box.rows,
+              summary: {
+                total: box.rows.length,
+                ok: okN,
+                fail: box.rows.length - okN,
+                okRate: box.rows.length
+                  ? Math.round((okN / box.rows.length) * 1000) / 10
+                  : 0,
+              },
+            });
+          }
         },
       });
       const summary = box.summary;
+      const rows = summary?.results?.length ? summary.results : box.rows;
+      const okN = rows.filter((r) => r.ok).length;
       if (summary?.error) {
         setOpMsg(`Probe: ${summary.error}`);
-      } else if (summary?.summary) {
-        setOpMsg(
-          `Probe: ${summary.summary.ok}/${summary.summary.total} ok (${summary.summary.okRate ?? 0}%)`,
-        );
+      } else if (rows.length) {
+        const rate = Math.round((okN / rows.length) * 1000) / 10;
+        setOpMsg(`Probe: ${okN}/${rows.length} ok (${rate}%)`);
       } else {
         setOpMsg(ok ? "Probe OK" : "Probe finished with failures");
       }
@@ -370,19 +399,20 @@ export default function LocalDetailPage() {
             )}
           </section>
 
-          {probe && (
-            <section className="section">
+          {(probe || probeRows.length > 0) && (
+            <section className="section" id="probe-results">
               <h2>
                 <Radar size={16} aria-hidden />
                 Probe results
-                {probe.summary && (
+                {probe?.summary && (
                   <span className="muted" style={{ fontWeight: 400, marginLeft: 8 }}>
                     {probe.summary.ok}/{probe.summary.total} · {probe.summary.okRate}% ·{" "}
                     {probe.attempts || 3} attempts each
                   </span>
                 )}
               </h2>
-              <ProbeTable rows={probe.results || []} />
+              <ProbeMatrix rows={probe?.results?.length ? probe.results : probeRows} />
+              <ProbeTable rows={probe?.results?.length ? probe.results : probeRows} />
             </section>
           )}
 
@@ -403,7 +433,29 @@ export default function LocalDetailPage() {
             elapsedMs={probeElapsed}
             done={probeDone}
             ok={probeOk}
-            onClose={() => setProbeOpen(false)}
+            onClose={() => {
+              setProbeOpen(false);
+              if (probeRows.length || probe?.results?.length) {
+                requestAnimationFrame(() => {
+                  document.getElementById("probe-results")?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  });
+                });
+              }
+            }}
+            resultSummary={
+              probe?.summary
+                ? `${probe.summary.ok}/${probe.summary.total} ok · ${probe.summary.okRate}%`
+                : probeRows.length
+                  ? `${probeRows.filter((r) => r.ok).length}/${probeRows.length} ok`
+                  : null
+            }
+            resultPanel={
+              (probe?.results?.length || probeRows.length) > 0 ? (
+                <ProbeMatrix rows={probe?.results?.length ? probe.results : probeRows} />
+              ) : null
+            }
           />
 
           <details className="section fold runtime-fold">
