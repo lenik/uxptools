@@ -63,11 +63,10 @@ class Router:
             f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
     async def check_one(self, b: Backend) -> None:
-        """Mark backend healthy only if SOCKS5 CONNECT to 1.1.1.1:443 succeeds.
+        """End-to-end SOCKS check: CONNECT + HTTP GET must return bytes.
 
-        A listen-only check is not enough: ss-local/xray can accept locally while
-        the remote tier is firewalled/dead, which made the router stick on
-        high-priority but unusable backends.
+        ss-local/xray often ACK CONNECT immediately even when the remote tier is
+        dead; requiring an HTTP response avoids sticking on those backends.
         """
         t0 = time.time()
         ok = False
@@ -75,18 +74,34 @@ class Router:
         try:
             fut = asyncio.open_connection(b.host, b.port)
             reader, writer = await asyncio.wait_for(fut, timeout=3.0)
-            # SOCKS5 greeting (no auth)
             writer.write(b"\x05\x01\x00")
             await writer.drain()
             resp = await asyncio.wait_for(reader.readexactly(2), timeout=3.0)
             if resp != b"\x05\x00":
                 raise RuntimeError("socks auth rejected")
-            # CONNECT 1.1.1.1:443 — verifies the remote path, not just local listen
-            req = b"\x05\x01\x00\x01" + socket.inet_aton("1.1.1.1") + struct.pack("!H", 443)
+            # CONNECT captivate.com:80 (plain HTTP) — ATYP domain
+            host = b"captive.apple.com"
+            req = b"\x05\x01\x00\x03" + bytes([len(host)]) + host + struct.pack("!H", 80)
             writer.write(req)
             await writer.drain()
-            reply = await asyncio.wait_for(reader.readexactly(10), timeout=5.0)
-            ok = len(reply) >= 2 and reply[1] == 0
+            # variable-length bind addr; read VER REP RSV ATYP then skip addr+port
+            hdr = await asyncio.wait_for(reader.readexactly(4), timeout=8.0)
+            if hdr[1] != 0:
+                raise RuntimeError(f"socks connect rep={hdr[1]}")
+            atyp = hdr[3]
+            if atyp == 1:
+                await asyncio.wait_for(reader.readexactly(4 + 2), timeout=3.0)
+            elif atyp == 3:
+                ln = (await asyncio.wait_for(reader.readexactly(1), timeout=3.0))[0]
+                await asyncio.wait_for(reader.readexactly(ln + 2), timeout=3.0)
+            elif atyp == 4:
+                await asyncio.wait_for(reader.readexactly(16 + 2), timeout=3.0)
+            else:
+                raise RuntimeError(f"socks atyp={atyp}")
+            writer.write(b"GET /hotspot-detect.html HTTP/1.0\r\nHost: captive.apple.com\r\n\r\n")
+            await writer.drain()
+            body = await asyncio.wait_for(reader.read(64), timeout=8.0)
+            ok = bool(body) and (b"HTTP/" in body or b"Success" in body or b"<" in body)
         except Exception:
             ok = False
         finally:
