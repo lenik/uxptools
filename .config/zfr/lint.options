@@ -1,0 +1,25 @@
+# uxptools uses pybuild + project-local packaging, not the full Meson zephyr scaffold.
+-u
+ZL0003
+-u
+ZL0004
+-u
+ZL0005
+-u
+ZL0006
+-u
+ZL0007
+-u
+ZL0008
+-u
+ZL0013
+-u
+ZL0014
+-u
+ZL0026
+-u
+ZL0073
+-u
+ZL0079
+-u
+ZL0099

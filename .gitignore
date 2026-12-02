@@ -31,3 +31,5 @@ template/uxplocal/win32/packages/proxy-router/
 template/uxplocal/win32/packages/split-proxy/
 template/uxplocal/win32/packages/split-dns/
 template/uxplocal/win32/packages/split-data/
+.cache/
+.pybuild/
