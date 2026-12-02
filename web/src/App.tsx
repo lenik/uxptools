@@ -1,4 +1,4 @@
-import { Activity, Box, Cable, Info, Server, Stethoscope, Wrench } from "lucide-react";
+import { Activity, Box, Cable, Info, Server, Settings, Stethoscope, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api, type KnownRemote, type LocalSummary } from "./api/client";
@@ -11,6 +11,7 @@ import DiagnosePage from "./pages/Diagnose";
 import LocalDetailPage from "./pages/LocalDetail";
 import MonitorPage from "./pages/Monitor";
 import PortsPage from "./pages/Ports";
+import SettingsPage from "./pages/Settings";
 import ToolsPage from "./pages/Tools";
 import "./styles/app.css";
 
@@ -28,10 +29,16 @@ export default function App() {
   const diagOpen = loc.pathname.startsWith("/diag");
 
   useEffect(() => {
-    void api.instances().then((i) => {
-      setLocals(Array.isArray(i.local) ? i.local : []);
-      setRemotes(Array.isArray(i.remotes) ? i.remotes : []);
-    });
+    void api
+      .instances()
+      .then((i) => {
+        setLocals(Array.isArray(i.local) ? i.local : []);
+        setRemotes(Array.isArray(i.remotes) ? i.remotes : []);
+      })
+      .catch(() => {
+        setLocals([]);
+        setRemotes([]);
+      });
   }, []);
 
   return (
@@ -136,6 +143,13 @@ export default function App() {
           </div>
 
           <div className="nav-section">
+            <NavLink to="/settings" className={({ isActive }) => (isActive ? "active" : "")}>
+              <Settings size={16} aria-hidden />
+              {t("nav.settings")}
+            </NavLink>
+          </div>
+
+          <div className="nav-section">
             <NavLink to="/about" className={({ isActive }) => (isActive ? "active" : "")}>
               <Info size={16} aria-hidden />
               {t("nav.about")}
@@ -155,6 +169,7 @@ export default function App() {
             <Route path="/" element={<MonitorPage />} />
             <Route path="/ports" element={<PortsPage />} />
             <Route path="/tools" element={<ToolsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/local/:name" element={<LocalDetailPage />} />
             <Route path="/diag" element={<DiagnosePage />} />
             <Route path="/diag/:host" element={<DiagnosePage />} />

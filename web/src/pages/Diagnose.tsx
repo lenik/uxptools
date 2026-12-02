@@ -85,16 +85,56 @@ export default function DiagnosePage() {
     setBusy(true);
     setErr(null);
     setOpMsg(null);
+    setProgressTitle(t("common.run"));
+    setProgressLines([
+      {
+        channel: "stdout",
+        text: host
+          ? `Diagnosing uxpserv.${code} @ ${host}${user ? ` (user ${user})` : ""}…`
+          : `Diagnosing uxpserv.${code}…`,
+        elapsedMs: 0,
+      },
+    ]);
+    setProgressPct(5);
+    setProgressEta(null);
+    setProgressElapsed(0);
+    setProgressDone(false);
+    setProgressOk(null);
+    setProgressOpen(true);
+    const started = Date.now();
+    const tick = setInterval(() => {
+      const elapsed = Date.now() - started;
+      setProgressElapsed(elapsed);
+      setProgressPct(Math.min(90, 5 + Math.round(elapsed / 1000)));
+    }, 500);
     try {
       const d = await api.diag(code, host || undefined, user || undefined);
       setData(d);
       setLogs(null);
+      setProgressOk(true);
+      setOpMsg(d.health?.headline || "Diagnose finished");
+      setProgressLines((prev) => [
+        ...prev,
+        {
+          channel: "stdout",
+          text: d.health?.headline || "OK",
+          elapsedMs: Date.now() - started,
+        },
+      ]);
     } catch (e) {
       setErr(String(e));
+      setProgressOk(false);
+      setProgressLines((prev) => [
+        ...prev,
+        { channel: "stderr", text: String(e), elapsedMs: Date.now() - started },
+      ]);
     } finally {
+      clearInterval(tick);
+      setProgressPct(100);
+      setProgressDone(true);
       setBusy(false);
     }
-  }, [code, host, user]);
+  }, [code, host, user, t]);
 
   useEffect(() => {
     if (!routeHost) return;

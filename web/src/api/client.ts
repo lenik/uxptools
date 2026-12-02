@@ -25,6 +25,19 @@ export type Channel = {
   txHuman?: string | null;
 };
 
+export type OsServiceState = {
+  state: "not_installed" | "stopped" | "running" | "failed" | "partial" | string;
+  name?: string | null;
+  kind?: string | null;
+  detail?: string | null;
+  enabled?: boolean;
+  task_state?: string;
+  last_result?: number;
+  count?: number;
+  running?: number;
+  services?: { name: string; state?: string; display?: string; status?: string }[];
+};
+
 export type LocalStatus = {
   report_version?: number;
   role?: string;
@@ -48,6 +61,8 @@ export type LocalStatus = {
   };
   service?: string;
   service_text?: string;
+  os_service?: OsServiceState | null;
+  osService?: OsServiceState | null;
   health?: {
     channelsUp?: number;
     channelsTotal?: number;
@@ -182,6 +197,24 @@ export type LogsResult = {
 
 export type OpResult = { code: number; out?: string; err?: string; ok?: boolean };
 
+export type DefaultNode = {
+  instance?: string | null;
+  kind?: "tier" | "router" | string;
+  tier?: number | null;
+  port?: number | null;
+  host?: string | null;
+  label?: string | null;
+};
+
+export type ClientSettings = {
+  proxy_mode: "none" | "global" | "smart" | "foreigns";
+  dns_mode: "none" | "global" | "smart";
+  default_node: DefaultNode | null;
+  split_proxy_listen?: string;
+  split_dns_listen?: string;
+  path?: string;
+};
+
 export type ChangelogEntry = {
   package: string;
   version: string;
@@ -248,6 +281,14 @@ export type SetLocalPortResult = {
   err?: string;
 };
 
+/** Electron preload sets apiBase; Vite dev uses same-origin proxy (""). */
+function apiUrl(path: string): string {
+  const w = window as unknown as { uxpDesktop?: { apiBase?: string } };
+  const base = (w.uxpDesktop?.apiBase || "").replace(/\/$/, "");
+  if (!base) return path;
+  return path.startsWith("/") ? `${base}${path}` : `${base}/${path}`;
+}
+
 async function parseJson<T>(r: Response): Promise<T> {
   const ct = r.headers.get("content-type") || "";
   const text = await r.text();
@@ -272,17 +313,62 @@ async function parseJson<T>(r: Response): Promise<T> {
   return (parsed ?? {}) as T;
 }
 
-async function get<T>(url: string): Promise<T> {
-  return parseJson<T>(await fetch(url));
+const DEFAULT_TIMEOUT_MS = 45_000;
+
+function timeoutSignal(ms: number): AbortSignal {
+  // AbortSignal.timeout is widely available; fall back for older Electron.
+  const anyAbort = AbortSignal as unknown as { timeout?: (n: number) => AbortSignal };
+  if (typeof anyAbort.timeout === "function") return anyAbort.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
 }
 
-async function post<T>(url: string, body?: unknown): Promise<T> {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return parseJson<T>(r);
+async function get<T>(url: string, opts?: { timeoutMs?: number }): Promise<T> {
+  try {
+    return await parseJson<T>(
+      await fetch(apiUrl(url), { signal: timeoutSignal(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS) }),
+    );
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") {
+      throw new Error(`Request timed out: ${url}`);
+    }
+    throw e;
+  }
+}
+
+async function post<T>(url: string, body?: unknown, opts?: { timeoutMs?: number }): Promise<T> {
+  try {
+    const r = await fetch(apiUrl(url), {
+      method: "POST",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: timeoutSignal(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    return parseJson<T>(r);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") {
+      throw new Error(`Request timed out: ${url}`);
+    }
+    throw e;
+  }
+}
+
+async function put<T>(url: string, body?: unknown, opts?: { timeoutMs?: number }): Promise<T> {
+  try {
+    const r = await fetch(apiUrl(url), {
+      method: "PUT",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: timeoutSignal(opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    return parseJson<T>(r);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") {
+      throw new Error(`Request timed out: ${url}`);
+    }
+    throw e;
+  }
 }
 
 export type StreamHandlers = {
@@ -295,7 +381,7 @@ export type StreamHandlers = {
 type SseHandler = (event: string, data: unknown) => void;
 
 async function readSse(url: string, body: unknown, onEvent: SseHandler): Promise<void> {
-  const r = await fetch(url, {
+  const r = await fetch(apiUrl(url), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...(body as object), stream: true }),
@@ -359,17 +445,74 @@ export const api = {
   health: () => get<{ ok: boolean }>("/api/health"),
   instances: () => get<InstancesPayload>("/api/instances"),
   remotes: () => get<KnownRemote[]>("/api/remotes"),
-  monAll: () => get<LocalStatus[]>("/api/mon"),
-  mon: (code: string) => get<LocalStatus>(`/api/mon/${encodeURIComponent(code)}`),
+  monAll: () => get<LocalStatus[]>("/api/mon", { timeoutMs: 30_000 }),
+  mon: (code: string, opts?: { probe?: boolean }) => {
+    const q = opts?.probe ? "?probe=1" : "";
+    return get<LocalStatus>(`/api/mon/${encodeURIComponent(code)}${q}`, { timeoutMs: 30_000 });
+  },
   diag: (code: string, host?: string, user?: string) => {
     const q = new URLSearchParams();
     if (host) q.set("host", host);
     if (user) q.set("user", user);
     const s = q.toString();
-    return get<ServStatus>(`/api/diag/${encodeURIComponent(code)}${s ? `?${s}` : ""}`);
+    return get<ServStatus>(`/api/diag/${encodeURIComponent(code)}${s ? `?${s}` : ""}`, {
+      timeoutMs: 90_000,
+    });
   },
-  life: (name: string, action: string) =>
-    post<OpResult | LogsResult>(`/api/life/${encodeURIComponent(name)}/${action}`),
+  life: (name: string, action: string, body?: unknown) =>
+    post<OpResult | LogsResult>(`/api/life/${encodeURIComponent(name)}/${action}`, body, {
+      // install runs supervisor up + Register-ScheduledTask
+      timeoutMs: action === "install" || action === "remove" ? 180_000 : undefined,
+    }),
+  serviceState: (name: string) =>
+    get<OsServiceState>(`/api/life/${encodeURIComponent(name)}/service`),
+  lifeStream: async (name: string, action: string, handlers: StreamHandlers) => {
+    let result = { ok: false, code: -1 };
+    await readSse(
+      `/api/life/${encodeURIComponent(name)}/${action}?stream=1`,
+      { stream: true },
+      (event, data) => {
+        if (event === "start") handlers.onStart?.(data as never);
+        else if (event === "line") handlers.onLine?.(data as never);
+        else if (event === "progress") handlers.onProgress?.(data as never);
+        else if (event === "done") {
+          const d = data as { ok: boolean; code: number; elapsedMs: number; pct: number };
+          result = { ok: d.ok, code: d.code };
+          handlers.onDone?.(d);
+        }
+      },
+    );
+    return result;
+  },
+  sysProxy: () =>
+    get<{ enabled: boolean; server?: string | null; supported?: boolean; platform?: string }>(
+      "/api/sysproxy",
+    ),
+  setSysProxy: (body: {
+    enable: boolean;
+    socks_port?: number | null;
+    socks_host?: string;
+    /** http = host:port (Settings-friendly); socks = socks=host:port */
+    kind?: "http" | "socks";
+  }) => post<{ ok: boolean; enabled?: boolean; server?: string; error?: string }>("/api/sysproxy", body),
+
+  getSettings: () => get<ClientSettings>("/api/settings"),
+  putSettings: (body: Partial<ClientSettings>) =>
+    put<{
+      ok?: boolean;
+      error?: string;
+      settings?: ClientSettings;
+      actions?: string[];
+      proxy_mode?: string;
+      dns_mode?: string;
+    }>("/api/settings", body, { timeoutMs: 60_000 }),
+  setDefaultNode: (node: DefaultNode) =>
+    post<{ ok?: boolean; error?: string; settings?: ClientSettings; actions?: string[] }>(
+      "/api/settings/default-node",
+      node,
+      { timeoutMs: 60_000 },
+    ),
+
   lifeChannel: (
     name: string,
     action: "up" | "down",

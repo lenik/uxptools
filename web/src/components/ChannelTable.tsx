@@ -5,14 +5,23 @@ import StatusBadge from "./StatusBadge";
 export default function ChannelTable({
   channels,
   busy,
+  highlightTier,
   onToggle,
 }: {
   channels: Channel[];
   busy?: boolean;
+  highlightTier?: number;
   onToggle?: (tier: number, nextUp: boolean) => void;
 }) {
   const columns: Column<Channel>[] = [
-    { id: "tier", header: "Tier", sortValue: (c) => c.tier, cell: (c) => <span className="mono">{c.tier}</span> },
+    {
+      id: "tier",
+      header: "Tier",
+      sortValue: (c) => c.tier,
+      cell: (c) => (
+        <span className={`mono${highlightTier === c.tier ? " tier-row-hl" : ""}`}>{c.tier}</span>
+      ),
+    },
     { id: "label", header: "Protocol", sortValue: (c) => c.label || "", cell: (c) => c.label },
     {
       id: "port",

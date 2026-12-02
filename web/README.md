@@ -2,11 +2,11 @@
 
 Web console for **monitor** (uxplocal) and **diagnose** (uxpserv).
 
-- **web** (Vite/React): port **4499**
+- **web** (Vite/React): port **4499** (dev)
 - **backend** (Express API): port **2499**
+- **Electron portable**: `uxp-web.exe` → `C:\Program Files\uxptools\` (after setup.msi / `deploy web`)
 
 Consumes structured JSON from `uxp.report` / `uxpmon --json` / `uxpdiag --json`.
-WorldMan themes (Minor → Vibe → Country; default `light-moe-girl`).
 
 ## Dev
 
@@ -18,19 +18,40 @@ pnpm dev
 # backend  http://127.0.0.1:2499
 ```
 
-## Production
+## Production (Node)
 
 ```bash
 pnpm build
 UXP_REPO=/path/to/uxpsetup pnpm start   # serves dist + API on :2499
 ```
 
+## Electron portable (Windows)
+
+```bash
+pnpm dist:win                            # web/release/uxp-web.exe
+./bin/uxpinstall deploy web --host lenik-p73
+# → C:\Program Files\uxptools\uxp-web.exe
+```
+
+Or place `uxp-web.exe` next to `setup.msi` / `packages/` so install-payload copies it into Program Files.
+
+Env (`Program Files\uxptools\.env`):
+
+```
+UXP_INSTANCE_ROOT=C:/home/instance
+UXP_REPO=C:/Program Files/uxptools
+UXP_RUNTIME=C:/Program Files/uxptools/runtime/win32
+UXP_PYTHON=python
+UXP_BACKEND_PORT=2499
+```
+
+Requires system Python + `UXP_REPO` (deploy local already pushes `uxp` there).
+
 ## Report CLIs
 
 ```bash
 uxpmon --json [--all] [CODE]
 uxpdiag --json [CODE]
-uxpdiag --list-remotes [--json]
 python -m uxp.report local|serv|remotes
 ```
 

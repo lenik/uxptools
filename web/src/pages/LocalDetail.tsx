@@ -2,12 +2,16 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
+  Copy,
   Play,
   Power,
   RefreshCw,
   RotateCcw,
   ScrollText,
   Radar,
+  HardDriveDownload,
+  Trash2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -15,6 +19,7 @@ import {
   api,
   type LocalStatus,
   type LogsResult,
+  type OsServiceState,
   type ProbeResult,
   type ProbeRow,
 } from "../api/client";
@@ -25,7 +30,18 @@ import ProgressDialog, { type ProgressLine } from "../components/ProgressDialog"
 import ProbeMatrix from "../components/ProbeMatrix";
 import ProbeTable from "../components/ProbeTable";
 import StatusBadge from "../components/StatusBadge";
-import TierDots from "../components/TierDots";
+import TierDots, { type TierMenuTarget } from "../components/TierDots";
+
+type Notice = { kind: "ok" | "err"; text: string };
+
+function parseSocksPort(server?: string | null): number | null {
+  if (!server) return null;
+  // socks=127.0.0.1:PORT  |  127.0.0.1:PORT  |  http://127.0.0.1:PORT
+  const m =
+    /(?:socks[45]?=)?(?:https?:\/\/)?(?:127\.0\.0\.1|localhost):(\d+)/i.exec(server) ||
+    /:(\d+)\s*$/.exec(server);
+  return m ? Number(m[1]) : null;
+}
 
 export default function LocalDetailPage() {
   const { name: rawName } = useParams();
@@ -45,15 +61,44 @@ export default function LocalDetailPage() {
   const [probeElapsed, setProbeElapsed] = useState(0);
   const [probeDone, setProbeDone] = useState(false);
   const [probeOk, setProbeOk] = useState<boolean | null>(null);
-  const [opMsg, setOpMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [svcOpen, setSvcOpen] = useState(false);
+  const [svcTitle, setSvcTitle] = useState("");
+  const [svcLines, setSvcLines] = useState<ProgressLine[]>([]);
+  const [svcPct, setSvcPct] = useState(0);
+  const [svcEta, setSvcEta] = useState<number | null>(null);
+  const [svcElapsed, setSvcElapsed] = useState(0);
+  const [svcDone, setSvcDone] = useState(false);
+  const [svcOk, setSvcOk] = useState<boolean | null>(null);
+  const [sysProxyPort, setSysProxyPort] = useState<number | null>(null);
+  const [defaultNodePort, setDefaultNodePort] = useState<number | null>(null);
+  const channelsRef = useRef<HTMLElement | null>(null);
   const probeOnce = useRef(params.get("probe") === "1");
+  const focusTier = params.get("tier");
+
+  function showOk(text: string) {
+    setCopied(false);
+    setNotice({ kind: "ok", text });
+  }
+  function showErr(text: string) {
+    setCopied(false);
+    setNotice({ kind: "err", text });
+  }
+  async function copyNotice() {
+    if (!notice?.text) return;
+    try {
+      await navigator.clipboard.writeText(notice.text);
+      setCopied(true);
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function runProbe() {
     setBusy(true);
-    setErr(null);
-    setOpMsg(null);
+    setNotice(null);
     setLogs(null);
     setProbeLines([]);
     setProbeRows([]);
@@ -112,17 +157,17 @@ export default function LocalDetailPage() {
       const rows = summary?.results?.length ? summary.results : box.rows;
       const okN = rows.filter((r) => r.ok).length;
       if (summary?.error) {
-        setOpMsg(`Probe: ${summary.error}`);
+        showErr(`Probe: ${summary.error}`);
       } else if (rows.length) {
         const rate = Math.round((okN / rows.length) * 1000) / 10;
-        setOpMsg(`Probe: ${okN}/${rows.length} ok (${rate}%)`);
+        showOk(`Probe: ${okN}/${rows.length} ok (${rate}%)`);
       } else {
-        setOpMsg(ok ? "Probe OK" : "Probe finished with failures");
+        (ok ? showOk : showErr)(ok ? "Probe OK" : "Probe finished with failures");
       }
     } catch (e) {
       setProbeDone(true);
       setProbeOk(false);
-      setErr(String(e));
+      showErr(String(e));
     } finally {
       setBusy(false);
     }
@@ -130,29 +175,43 @@ export default function LocalDetailPage() {
 
   const refresh = useCallback(async () => {
     if (!code) return;
-    setErr(null);
     try {
       const d = await api.mon(code);
       setData(d);
     } catch (e) {
-      setErr(String(e));
+      // Keep sticky op notices; only surface load failure if nothing else shown.
+      setNotice((prev) => prev ?? { kind: "err", text: String(e) });
     }
   }, [code]);
 
   useEffect(() => {
+    setData(null);
     setProbe(null);
     setLogs(null);
-    setOpMsg(null);
-    void refresh();
-    const t = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(t);
+    setNotice(null);
+    let cancelled = false;
+    let inFlight = false;
+    const tick = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        await refresh();
+      } finally {
+        inFlight = false;
+      }
+    };
+    void tick();
+    const t = setInterval(() => void tick(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
   }, [refresh]);
 
   async function life(action: string) {
     if (!data) return;
     setBusy(true);
-    setOpMsg(null);
-    setErr(null);
+    setNotice(null);
     try {
       if (action === "probe") {
         await runProbe();
@@ -162,7 +221,7 @@ export default function LocalDetailPage() {
         setLogs(r);
         setLogsOpen(true);
         setProbe(null);
-        setOpMsg(
+        showOk(
           r.files?.length
             ? `Loaded ${r.files.length} log files`
             : "No log files yet (log/ created)",
@@ -174,15 +233,12 @@ export default function LocalDetailPage() {
           err?: string;
           code?: number;
         };
-        setOpMsg(
-          r.ok || r.code === 0
-            ? `${action} OK`
-            : `${action} failed (rc=${r.code})\n${r.err || r.out || ""}`,
-        );
+        if (r.ok || r.code === 0) showOk(`${action} OK`);
+        else showErr(`${action} failed (rc=${r.code})\n${r.err || r.out || ""}`);
         await refresh();
       }
     } catch (e) {
-      setErr(String(e));
+      showErr(String(e));
     } finally {
       setBusy(false);
     }
@@ -193,18 +249,14 @@ export default function LocalDetailPage() {
     const action = nextUp ? "up" : "down";
     const label = opts.router ? "router" : `tier ${opts.tier}`;
     setBusy(true);
-    setOpMsg(null);
-    setErr(null);
+    setNotice(null);
     try {
       const r = await api.lifeChannel(data.name, action, opts);
-      setOpMsg(
-        r.ok || r.code === 0
-          ? `${label} ${action} OK`
-          : `${label} ${action} failed\n${r.err || r.out || ""}`,
-      );
+      if (r.ok || r.code === 0) showOk(`${label} ${action} OK`);
+      else showErr(`${label} ${action} failed\n${r.err || r.out || ""}`);
       await refresh();
     } catch (e) {
-      setErr(String(e));
+      showErr(String(e));
     } finally {
       setBusy(false);
     }
@@ -219,6 +271,176 @@ export default function LocalDetailPage() {
 
   const ok = !!data?.health?.ok;
   const complete = !!data?.health?.complete;
+  const osService: OsServiceState | null | undefined = data?.os_service || data?.osService;
+  const osState = (osService?.state || "not_installed").toLowerCase();
+
+  function osBadgeState(s: string): "up" | "down" | "warn" {
+    if (s === "running") return "up";
+    if (s === "partial" || s === "failed") return "warn";
+    return "down";
+  }
+
+  function osLabel(s: string): string {
+    if (s === "not_installed") return "not installed";
+    return s;
+  }
+
+  useEffect(() => {
+    void api
+      .sysProxy()
+      .then((p) => setSysProxyPort(p.enabled ? parseSocksPort(p.server) : null))
+      .catch(() => setSysProxyPort(null));
+    void api
+      .getSettings()
+      .then((s) => setDefaultNodePort(s.default_node?.port ?? null))
+      .catch(() => setDefaultNodePort(null));
+  }, []);
+
+  useEffect(() => {
+    if (!focusTier || !data) return;
+    channelsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focusTier, data?.name]);
+
+  async function serviceOp(action: "install" | "remove") {
+    if (!data) return;
+    if (action === "remove") {
+      if (!window.confirm(`Remove OS services for ${data.name}?`)) return;
+    }
+    setBusy(true);
+    setNotice(null);
+    setSvcTitle(action === "install" ? "Installing OS services…" : "Removing OS services…");
+    setSvcLines([{ channel: "stdout", text: `${action} ${data.name}…`, elapsedMs: 0 }]);
+    setSvcPct(3);
+    setSvcEta(null);
+    setSvcElapsed(0);
+    setSvcDone(false);
+    setSvcOk(null);
+    setSvcOpen(true);
+    try {
+      const { ok, code } = await api.lifeStream(data.name, action, {
+        onLine: (d) => setSvcLines((prev) => [...prev, d]),
+        onProgress: (d) => {
+          setSvcPct(d.pct);
+          setSvcEta(d.etaMs);
+          setSvcElapsed(d.elapsedMs);
+        },
+        onDone: (d) => {
+          setSvcDone(true);
+          setSvcOk(d.ok);
+          setSvcPct(100);
+          setSvcElapsed(d.elapsedMs);
+          setSvcEta(0);
+        },
+      });
+      if (ok) {
+        const where =
+          data.mode === "win32"
+            ? "Windows Services (services.msc) — 10 tiers + router"
+            : "systemd system units — 10 tiers + router";
+        showOk(`${action} OK — ${where}`);
+      } else {
+        showErr(`${action} failed (rc=${code}). See progress log.`);
+      }
+      await refresh();
+    } catch (e) {
+      setSvcDone(true);
+      setSvcOk(false);
+      showErr(`${action} failed\n${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onTierOpen(target: TierMenuTarget) {
+    if (target.kind === "router") {
+      showOk(`Router :${target.port ?? "?"} · ${target.listening ? "up" : "down"}`);
+      return;
+    }
+    const ch = data?.channels?.find((c) => c.tier === target.tier);
+    const lines = [
+      `Tier ${target.tier}${ch?.label ? ` · ${ch.label}` : ""}`,
+      ch?.tech ? `tech: ${ch.tech}` : null,
+      `port: ${ch?.port ?? target.port ?? "—"}`,
+      `state: ${ch?.listening || target.listening ? "up" : "down"}`,
+      ch?.summary || null,
+      ch?.process ? `process: ${ch.process} pid=${ch.pid ?? "?"}` : null,
+    ].filter(Boolean);
+    showOk(lines.join("\n"));
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        n.set("tier", String(target.tier));
+        return n;
+      },
+      { replace: true },
+    );
+    channelsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function onToggleSystemProxy(target: TierMenuTarget, nextEnabled: boolean) {
+    if (!target.port) {
+      showErr("No local port for this tier");
+      return;
+    }
+    setBusy(true);
+    try {
+      // Router speaks HTTP CONNECT — use host:port so Windows Settings shows 127.0.0.1:PORT.
+      // Raw tier ports are SOCKS-only — keep socks= for WinINET.
+      const kind = target.kind === "router" ? "http" : "socks";
+      const r = await api.setSysProxy({
+        enable: nextEnabled,
+        socks_port: nextEnabled ? target.port : null,
+        socks_host: "127.0.0.1",
+        kind,
+      });
+      if (!r.ok) {
+        showErr(r.error || "system proxy failed");
+        return;
+      }
+      setSysProxyPort(nextEnabled ? target.port : null);
+      showOk(
+        nextEnabled
+          ? kind === "http"
+            ? `System proxy → 127.0.0.1:${target.port}`
+            : `System proxy → socks=127.0.0.1:${target.port}`
+          : "System proxy cleared",
+      );
+    } catch (e) {
+      showErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSetDefault(target: TierMenuTarget) {
+    if (!target.port || !name) {
+      showErr("No local port for this tier");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.setDefaultNode({
+        instance: name,
+        kind: target.kind,
+        tier: target.kind === "tier" ? target.tier : null,
+        port: target.port,
+        host: "127.0.0.1",
+        label: target.kind === "tier" ? target.label : "router",
+      });
+      if (r.ok === false) {
+        showErr(r.error || "set default failed");
+        return;
+      }
+      setDefaultNodePort(target.port);
+      const who =
+        target.kind === "router" ? "router" : `tier ${target.tier}${target.label ? ` (${target.label})` : ""}`;
+      showOk(`Default node → ${who} :${target.port}`);
+    } catch (e) {
+      showErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!name) {
     return <div className="err">Missing local name</div>;
@@ -248,22 +470,37 @@ export default function LocalDetailPage() {
         </div>
       </div>
 
-      {err && (
-        <div className="err">
-          <AlertCircle size={16} aria-hidden />
-          {err}
-        </div>
-      )}
-      {opMsg && (
-        <div className="ok-msg">
-          <CheckCircle2 size={16} aria-hidden />
-          {opMsg}
+      {notice && (
+        <div className={`notice-banner ${notice.kind === "err" ? "err" : "ok-msg"}`} role="status">
+          <div className="notice-body">
+            {notice.kind === "err" ? (
+              <AlertCircle size={16} aria-hidden />
+            ) : (
+              <CheckCircle2 size={16} aria-hidden />
+            )}
+            <pre className="notice-text">{notice.text}</pre>
+          </div>
+          <div className="notice-actions">
+            <button type="button" className="btn tiny" onClick={() => void copyNotice()} title="Copy">
+              <Copy size={12} aria-hidden />
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              className="btn tiny"
+              onClick={() => setNotice(null)}
+              title="Dismiss"
+            >
+              <X size={12} aria-hidden />
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
-      {!data ? (
-        <p className="muted">Loading report…</p>
-      ) : (
+      {!data && !notice ? (
+        <p className="muted">Loading report for {name}…</p>
+      ) : !data ? null : (
         <div className="panel detail">
           <div className="page-head" style={{ marginBottom: 12 }}>
             <div>
@@ -271,7 +508,15 @@ export default function LocalDetailPage() {
                 {ok ? (complete ? "HEALTHY" : "UP") : "DOWN"}
               </StatusBadge>
               <div style={{ marginTop: 10 }}>
-                <TierDots channels={data.channels || []} router={data.router} />
+                <TierDots
+                  channels={data.channels || []}
+                  router={data.router}
+                  systemProxyPort={sysProxyPort}
+                  defaultNodePort={defaultNodePort}
+                  onOpen={(t) => void onTierOpen(t)}
+                  onToggleSystemProxy={(t, en) => void onToggleSystemProxy(t, en)}
+                  onSetDefault={(t) => void onSetDefault(t)}
+                />
               </div>
             </div>
             <OpBar
@@ -316,6 +561,20 @@ export default function LocalDetailPage() {
                   icon: Activity,
                   onClick: () => void life("status"),
                 },
+                {
+                  id: "install",
+                  label: osState === "not_installed" ? "Install service" : "Reinstall service",
+                  icon: HardDriveDownload,
+                  onClick: () => void serviceOp("install"),
+                },
+                {
+                  id: "remove",
+                  label: "Remove service",
+                  danger: true,
+                  disabled: osState === "not_installed",
+                  icon: Trash2,
+                  onClick: () => void serviceOp("remove"),
+                },
               ]}
             />
           </div>
@@ -342,14 +601,36 @@ export default function LocalDetailPage() {
                   {data.health?.channelsTotal ?? data.health?.channels_total} up
                 </dd>
               </div>
+              <div>
+                <dt>OS service</dt>
+                <dd>
+                  <StatusBadge state={osBadgeState(osState)}>{osLabel(osState)}</StatusBadge>
+                  {osService?.name ? (
+                    <span className="mono" style={{ marginLeft: 8, fontSize: 12 }}>
+                      {osService.name}
+                    </span>
+                  ) : null}
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    {data.mode === "win32"
+                      ? "Windows Services (services.msc) — 10 tiers + router"
+                      : "systemd system units — 10 tiers + router"}
+                  </div>
+                  {osService?.detail ? (
+                    <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>
+                      {osService.detail}
+                    </div>
+                  ) : null}
+                </dd>
+              </div>
             </dl>
           </section>
 
-          <section className="section">
+          <section className="section" ref={channelsRef as never}>
             <h2>Channels</h2>
             <ChannelTable
               channels={data.channels || []}
               busy={busy}
+              highlightTier={focusTier ? Number(focusTier) : undefined}
               onToggle={(tier, nextUp) => void toggleChannel({ tier }, nextUp)}
             />
           </section>
@@ -456,6 +737,23 @@ export default function LocalDetailPage() {
                 <ProbeMatrix rows={probe?.results?.length ? probe.results : probeRows} />
               ) : null
             }
+          />
+
+          <ProgressDialog
+            open={svcOpen}
+            title={svcTitle}
+            subtitle={
+              data?.mode === "win32"
+                ? `${name} · Windows Services (services.msc)`
+                : `${name} · systemd services`
+            }
+            lines={svcLines}
+            pct={svcPct}
+            etaMs={svcEta}
+            elapsedMs={svcElapsed}
+            done={svcDone}
+            ok={svcOk}
+            onClose={() => setSvcOpen(false)}
           />
 
           <details className="section fold runtime-fold">

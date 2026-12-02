@@ -57,7 +57,18 @@ export function adaptLocalReport(raw) {
     health,
     service: raw.service_text || (typeof raw.service === "string" ? raw.service : ""),
     serviceParsed,
-    controls: raw.controls || ["up", "down", "restart", "probe", "logs", "status"],
+    os_service: raw.os_service || null,
+    osService: raw.os_service || null,
+    controls: raw.controls || [
+      "up",
+      "down",
+      "restart",
+      "probe",
+      "logs",
+      "status",
+      "install",
+      "remove",
+    ],
   };
 }
 

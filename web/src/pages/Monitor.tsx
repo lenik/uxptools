@@ -12,17 +12,28 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, type LocalStatus } from "../api/client";
 import SortableTable, { type Column } from "../components/SortableTable";
 import StatusBadge from "../components/StatusBadge";
-import TierDots from "../components/TierDots";
+import TierDots, { type TierMenuTarget } from "../components/TierDots";
 import ViewToggle, { type ViewMode } from "../components/ViewToggle";
 import { useLocale } from "../i18n/LocaleContext";
 
 const VIEW_KEY = "uxp.view.monitor";
+
+function parseSocksPort(server?: string | null): number | null {
+  if (!server) return null;
+  const m =
+    /(?:socks[45]?=)?(?:https?:\/\/)?(?:127\.0\.0\.1|localhost):(\d+)/i.exec(server) ||
+    /:(\d+)\s*$/.exec(server);
+  return m ? Number(m[1]) : null;
+}
 
 export default function MonitorPage() {
   const { t } = useLocale();
   const [rows, setRows] = useState<LocalStatus[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [sysProxyPort, setSysProxyPort] = useState<number | null>(null);
+  const [defaultNodePort, setDefaultNodePort] = useState<number | null>(null);
   const [view, setView] = useState<ViewMode>(() => {
     try {
       return (localStorage.getItem(VIEW_KEY) as ViewMode) || "cards";
@@ -39,14 +50,102 @@ export default function MonitorPage() {
       setRows(Array.isArray(data) ? data : []);
     } catch (e) {
       setErr(String(e));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const tmr = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(tmr);
+    void api
+      .sysProxy()
+      .then((p) => setSysProxyPort(p.enabled ? parseSocksPort(p.server) : null))
+      .catch(() => setSysProxyPort(null));
+    void api
+      .getSettings()
+      .then((s) => setDefaultNodePort(s.default_node?.port ?? null))
+      .catch(() => setDefaultNodePort(null));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let inFlight = false;
+    const tick = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        await refresh();
+      } finally {
+        inFlight = false;
+      }
+    };
+    void tick();
+    const tmr = setInterval(() => void tick(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(tmr);
+    };
   }, [refresh]);
+
+  function openTier(name: string, target: TierMenuTarget) {
+    if (target.kind === "tier") {
+      navigate(`/local/${encodeURIComponent(name)}?tier=${target.tier}`);
+    } else {
+      navigate(`/local/${encodeURIComponent(name)}`);
+    }
+  }
+
+  async function toggleProxy(_name: string, target: TierMenuTarget, next: boolean) {
+    if (!target.port) {
+      setErr("No local port for this tier");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.setSysProxy({
+        enable: next,
+        socks_port: next ? target.port : null,
+        socks_host: "127.0.0.1",
+        kind: target.kind === "router" ? "http" : "socks",
+      });
+      if (!r.ok) {
+        setErr(r.error || "system proxy failed");
+        return;
+      }
+      setSysProxyPort(next ? target.port : null);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setDefault(name: string, target: TierMenuTarget) {
+    if (!target.port) {
+      setErr("No local port for this tier");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.setDefaultNode({
+        instance: name,
+        kind: target.kind,
+        tier: target.kind === "tier" ? target.tier : null,
+        port: target.port,
+        host: "127.0.0.1",
+        label: target.kind === "tier" ? target.label : "router",
+      });
+      if (r.ok === false) {
+        setErr(r.error || "set default failed");
+        return;
+      }
+      setDefaultNodePort(target.port);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function changeView(v: ViewMode) {
     setView(v);
@@ -171,6 +270,13 @@ export default function MonitorPage() {
         </div>
       )}
 
+      {loading && !rows.length && !err && (
+        <p className="muted">Loading local instances…</p>
+      )}
+      {!loading && !rows.length && !err && (
+        <p className="muted">No local instances under the configured root.</p>
+      )}
+
       {view === "table" ? (
         <SortableTable
           columns={cols}
@@ -203,7 +309,17 @@ export default function MonitorPage() {
                   {target}
                 </div>
                 <div className="meta">{r.health?.headline}</div>
-                <TierDots channels={r.channels || []} router={r.router} />
+                <div onClick={(e) => e.preventDefault()} onContextMenu={(e) => e.stopPropagation()}>
+                  <TierDots
+                    channels={r.channels || []}
+                    router={r.router}
+                    systemProxyPort={sysProxyPort}
+                    defaultNodePort={defaultNodePort}
+                    onOpen={(t) => openTier(r.name, t)}
+                    onToggleSystemProxy={(t, en) => void toggleProxy(r.name, t, en)}
+                    onSetDefault={(t) => void setDefault(r.name, t)}
+                  />
+                </div>
                 <div className="card-actions" onClick={(e) => e.preventDefault()}>
                   <button
                     className={`btn tiny ${ok ? "" : "primary"}`}

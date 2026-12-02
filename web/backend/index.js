@@ -14,10 +14,14 @@ import { probeAll } from "./probe.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.UXP_REPO || path.resolve(__dirname, "../..");
-const INSTANCE_ROOT = process.env.UXP_INSTANCE_ROOT || "/home/instance";
+const INSTANCE_ROOT =
+  process.env.UXP_INSTANCE_ROOT ||
+  (process.platform === "win32" ? "C:/home/instance" : "/home/instance");
 const PORT = Number(process.env.UXP_BACKEND_PORT || process.env.UXPMAN_PORT || 2499);
 const BIN = path.join(ROOT, "bin");
-const PY = process.env.UXP_PYTHON || "python3";
+const PY =
+  process.env.UXP_PYTHON ||
+  (process.platform === "win32" ? "python" : "python3");
 
 function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
@@ -26,12 +30,25 @@ function run(cmd, args, opts = {}) {
       PYTHONPATH: ROOT,
       UXP_REPO: ROOT,
     };
-    const child = spawn(cmd, args, { env, cwd: ROOT, ...opts });
+    const child = spawn(cmd, args, {
+      env,
+      cwd: ROOT,
+      windowsHide: true,
+      ...opts,
+    });
     let out = "";
     let err = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    child.on("close", (code) => resolve({ code, out, err }));
+    let settled = false;
+    const finish = (code, extraErr) => {
+      if (settled) return;
+      settled = true;
+      if (extraErr && !err) err = extraErr;
+      resolve({ code: code ?? 127, out, err });
+    };
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (err += d));
+    child.on("error", (e) => finish(127, e.message || String(e)));
+    child.on("close", (code) => finish(code ?? 127));
   });
 }
 
@@ -52,8 +69,9 @@ function runStream(cmd, args, res, { label = "op", estSeconds = 90 } = {}) {
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   send("start", { label, estSeconds, startedAt: started });
-  const child = spawn(cmd, args, { env, cwd: ROOT });
+  const child = spawn(cmd, args, { env, cwd: ROOT, windowsHide: true });
   const pushLines = (stream, channel) => {
+    if (!stream) return;
     let buf = "";
     stream.on("data", (d) => {
       buf += d.toString();
@@ -79,8 +97,14 @@ function runStream(cmd, args, res, { label = "op", estSeconds = 90 } = {}) {
       pct: Math.min(95, Math.round((elapsed / (estSeconds * 1000)) * 100)),
     });
   }, 1000);
-  child.on("close", (code) => {
+  let settled = false;
+  const finish = (code, extraErr) => {
+    if (settled) return;
+    settled = true;
     clearInterval(tick);
+    if (extraErr) {
+      send("line", { channel: "stderr", text: extraErr, elapsedMs: Date.now() - started });
+    }
     send("done", {
       ok: code === 0,
       code,
@@ -88,7 +112,9 @@ function runStream(cmd, args, res, { label = "op", estSeconds = 90 } = {}) {
       pct: 100,
     });
     res.end();
-  });
+  };
+  child.on("error", (e) => finish(127, e.message || String(e)));
+  child.on("close", (code) => finish(code ?? 127));
   reqClose(res, () => {
     clearInterval(tick);
     try {
@@ -105,10 +131,27 @@ function reqClose(res, onClose) {
   });
 }
 
-function uxpBin(name) {
+/** Map CLI names → python -m modules (Windows has no shebang bin/ on PATH). */
+const UXP_MODULES = {
+  uxpmon: "uxp.cli_mon",
+  uxpdiag: "uxp.cli_diag",
+  uxpinstall: "uxp.cli_install",
+  uxpsetup: "uxp.cli_setup",
+};
+
+/** Prefer `python -m uxp.cli_*`; fall back to bin/ shebang scripts on Linux. */
+function uxpRun(name, args, opts) {
+  const mod = UXP_MODULES[name];
+  if (mod) return run(PY, ["-m", mod, ...args], opts);
   const local = path.join(BIN, name);
-  if (fs.existsSync(local)) return local;
-  return name;
+  return run(fs.existsSync(local) ? local : name, args, opts);
+}
+
+function uxpStream(name, args, res, streamOpts) {
+  const mod = UXP_MODULES[name];
+  if (mod) return runStream(PY, ["-m", mod, ...args], res, streamOpts);
+  const local = path.join(BIN, name);
+  return runStream(fs.existsSync(local) ? local : name, args, res, streamOpts);
 }
 
 async function pyReport(args) {
@@ -193,9 +236,9 @@ app.post("/api/deploy", async (req, res) => {
   const args = deployArgs(req.body, "deploy");
   if (!args) return res.status(400).json({ error: "host required" });
   if (req.query.stream === "1" || req.body?.stream) {
-    return runStream(uxpBin("uxpinstall"), args, res, { label: "deploy", estSeconds: 120 });
+    return uxpStream("uxpinstall", args, res, { label: "deploy", estSeconds: 120 });
   }
-  const r = await run(uxpBin("uxpinstall"), args);
+  const r = await uxpRun("uxpinstall", args);
   res.status(r.code === 0 ? 200 : 500).json({
     ok: r.code === 0,
     code: r.code,
@@ -208,9 +251,9 @@ app.post("/api/undeploy", async (req, res) => {
   const args = deployArgs(req.body, "undeploy");
   if (!args) return res.status(400).json({ error: "host required" });
   if (req.query.stream === "1" || req.body?.stream) {
-    return runStream(uxpBin("uxpinstall"), args, res, { label: "undeploy", estSeconds: 60 });
+    return uxpStream("uxpinstall", args, res, { label: "undeploy", estSeconds: 60 });
   }
-  const r = await run(uxpBin("uxpinstall"), args);
+  const r = await uxpRun("uxpinstall", args);
   res.status(r.code === 0 ? 200 : 500).json({
     ok: r.code === 0,
     code: r.code,
@@ -270,7 +313,7 @@ app.get("/api/remotes", async (_req, res) => {
 
 app.get("/api/mon", async (_req, res) => {
   // list poll: skip latency probe (selected detail / probe endpoint still probe)
-  const r = await run(uxpBin("uxpmon"), ["--all", "--json", "--no-probe", "--root", INSTANCE_ROOT]);
+  const r = await uxpRun("uxpmon", ["--all", "--json", "--no-probe", "--root", INSTANCE_ROOT]);
   try {
     const arr = JSON.parse(r.out || "[]");
     res.json((Array.isArray(arr) ? arr : []).map(adaptLocalReport));
@@ -280,13 +323,19 @@ app.get("/api/mon", async (_req, res) => {
 });
 
 app.get("/api/mon/:code", async (req, res) => {
+  // Default: skip latency probe (was hanging UI "Loading report…" for ~25s).
+  // Pass ?probe=1 for on-demand connect latency.
   const args = [req.params.code, "--json", "--root", INSTANCE_ROOT];
-  if (req.query.probe === "0" || req.query.noprobe === "1") args.splice(1, 0, "--no-probe");
-  const r = await run(uxpBin("uxpmon"), args);
+  if (req.query.probe === "1") {
+    /* probe enabled */
+  } else {
+    args.splice(1, 0, "--no-probe");
+  }
+  const r = await uxpRun("uxpmon", args);
   try {
     res.json(adaptLocalReport(JSON.parse(r.out || "{}")));
   } catch {
-    res.status(500).json({ error: r.err || r.out, code: r.code });
+    res.status(500).json({ error: r.err || r.out || "uxpmon failed", code: r.code });
   }
 });
 
@@ -297,7 +346,7 @@ app.get("/api/diag/:code", async (req, res) => {
     args.push(req.params.code, "--json", "--root", INSTANCE_ROOT, "--host", String(req.query.host));
     if (req.query.user) args.push("--user", String(req.query.user));
   }
-  const r = await run(uxpBin("uxpdiag"), args);
+  const r = await uxpRun("uxpdiag", args);
   try {
     res.json(adaptServReport(JSON.parse(r.out || "{}")));
   } catch {
@@ -335,7 +384,7 @@ app.post("/api/life/:name/channel/:action", async (req, res) => {
     args.push("--host", String(host));
     if (user) args.push("--user", String(user));
   }
-  const r = await run(uxpBin("uxpinstall"), args);
+  const r = await uxpRun("uxpinstall", args);
   try {
     const out = JSON.parse((r.out || "").trim() || "{}");
     const ok = r.code === 0 && out.ok !== false;
@@ -345,9 +394,27 @@ app.post("/api/life/:name/channel/:action", async (req, res) => {
   }
 });
 
+app.get("/api/life/:name/service", async (req, res) => {
+  const r = await uxpRun("uxpinstall", ["--root", INSTANCE_ROOT, "service", req.params.name]);
+  try {
+    res.json(JSON.parse((r.out || "").trim() || "{}"));
+  } catch {
+    res.status(500).json({ error: r.err || r.out || `exit ${r.code}`, state: "failed" });
+  }
+});
+
 app.post("/api/life/:name/:action", async (req, res) => {
   const { name, action } = req.params;
-  const allowed = ["up", "down", "restart", "status", "prepare", "logs"];
+  const allowed = [
+    "up",
+    "down",
+    "restart",
+    "status",
+    "prepare",
+    "logs",
+    "install",
+    "remove",
+  ];
   if (!allowed.includes(action)) {
     return res.status(400).json({ error: "bad action" });
   }
@@ -391,7 +458,61 @@ app.post("/api/life/:name/:action", async (req, res) => {
     }
     return res.json({ name, files, empty: files.length === 0 });
   }
-  const r = await run(uxpBin("uxpinstall"), ["--root", INSTANCE_ROOT, action, name]);
+  if (action === "install" || action === "remove") {
+    const stream = req.query.stream === "1" || req.body?.stream;
+    if (stream && process.platform === "win32") {
+      const tools = process.env.UXP_REPO || "C:/Program Files/uxptools";
+      const script = path.join(
+        tools,
+        "win32",
+        action === "install" ? "install-service.ps1" : "remove-service.ps1",
+      );
+      const instPath = path.join(INSTANCE_ROOT, name);
+      // One UAC for the whole batch of per-tier Windows Services (do not pass -NoElevate).
+      const psArgs = [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        script,
+        "-Root",
+        instPath,
+      ];
+      if (action === "remove" && (req.body?.keep_running || req.query.keep_running === "1")) {
+        psArgs.push("-KeepRunning");
+      }
+      return runStream("powershell.exe", psArgs, res, {
+        label: action === "install" ? "install-service" : "remove-service",
+        estSeconds: action === "install" ? 90 : 45,
+      });
+    }
+    const args = ["--root", INSTANCE_ROOT, action, name];
+    if (action === "remove" && (req.body?.keep_running || req.query.keep_running === "1")) {
+      args.push("--keep-running");
+    }
+    const r = await uxpRun("uxpinstall", args);
+    // Always HTTP 200 with ok flag so the UI can show stdout/stderr without
+    // losing the body to a generic fetch throw.
+    try {
+      const out = JSON.parse((r.out || "").trim() || "{}");
+      const ok = r.code === 0 && out.ok !== false;
+      return res.json({
+        ...out,
+        code: r.code,
+        ok,
+        err: out.err || out.error || r.err || undefined,
+        out: out.out || (ok ? r.out : out.out),
+      });
+    } catch {
+      return res.json({
+        code: r.code,
+        out: r.out,
+        err: r.err || (r.code !== 0 ? r.out : undefined),
+        ok: r.code === 0,
+      });
+    }
+  }
+  const r = await uxpRun("uxpinstall", ["--root", INSTANCE_ROOT, action, name]);
   res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
 });
 
@@ -405,7 +526,7 @@ app.post("/api/nft/:name/:action", async (req, res) => {
     const r = await run("sudo", ["nftconf", "unload", conf]);
     return res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
   }
-  const r = await run(uxpBin("uxpinstall"), ["--root", INSTANCE_ROOT, "nft", action, name]);
+  const r = await uxpRun("uxpinstall", ["--root", INSTANCE_ROOT, "nft", action, name]);
   res.json({ code: r.code, out: r.out, err: r.err, ok: r.code === 0 });
 });
 
@@ -580,7 +701,7 @@ app.post("/api/ports/local/:name", async (req, res) => {
 
 app.post("/api/probe/:code", async (req, res) => {
   const stream = req.query.stream === "1" || req.body?.stream;
-  const st = await run(uxpBin("uxpmon"), [req.params.code, "--json", "--no-probe", "--root", INSTANCE_ROOT]);
+  const st = await uxpRun("uxpmon", [req.params.code, "--json", "--no-probe", "--root", INSTANCE_ROOT]);
   let info;
   try {
     info = adaptLocalReport(JSON.parse(st.out || "{}"));
@@ -703,12 +824,105 @@ app.post("/api/probe/:code", async (req, res) => {
   }
 });
 
-const dist = path.join(__dirname, "../dist");
+app.get("/api/settings", async (_req, res) => {
+  const r = await run(PY, [
+    "-c",
+    "import json; from uxp.lifecycle.client_settings import load_settings; print(json.dumps(load_settings(), ensure_ascii=False))",
+  ]);
+  try {
+    res.json(JSON.parse((r.out || "").trim() || "{}"));
+  } catch {
+    res.status(500).json({ error: r.err || r.out });
+  }
+});
+
+app.put("/api/settings", async (req, res) => {
+  const body = JSON.stringify(req.body || {});
+  const code = `
+import json
+from uxp.lifecycle.client_settings import apply_settings
+print(json.dumps(apply_settings(json.loads(${JSON.stringify(body)})), ensure_ascii=False))
+`;
+  const r = await run(PY, ["-c", code]);
+  try {
+    res.json(JSON.parse((r.out || "").trim() || "{}"));
+  } catch {
+    res.status(500).json({ ok: false, error: r.err || r.out });
+  }
+});
+
+app.post("/api/settings/default-node", async (req, res) => {
+  const body = JSON.stringify(req.body || {});
+  const code = `
+import json
+from uxp.lifecycle.client_settings import set_default_node
+print(json.dumps(set_default_node(json.loads(${JSON.stringify(body)})), ensure_ascii=False))
+`;
+  const r = await run(PY, ["-c", code]);
+  try {
+    res.json(JSON.parse((r.out || "").trim() || "{}"));
+  } catch {
+    res.status(500).json({ ok: false, error: r.err || r.out });
+  }
+});
+
+app.get("/api/sysproxy", async (_req, res) => {
+  const r = await run(PY, ["-c", "import json; from uxp.lifecycle.sysproxy import get_system_proxy; print(json.dumps(get_system_proxy()))"]);
+  try {
+    res.json(JSON.parse((r.out || "").trim() || "{}"));
+  } catch {
+    res.status(500).json({ error: r.err || r.out, enabled: false });
+  }
+});
+
+app.post("/api/sysproxy", async (req, res) => {
+  const enable = !!req.body?.enable;
+  const port = req.body?.socks_port ?? req.body?.port;
+  const host = req.body?.socks_host || "127.0.0.1";
+  // "http" → ProxyServer host:port (Settings-friendly; router HTTP CONNECT)
+  // "socks" → socks=host:port (WinINET SOCKS for raw tier ports)
+  const kind = String(req.body?.kind || "http").toLowerCase() === "socks" ? "socks" : "http";
+  const code = `
+import json
+from uxp.lifecycle.sysproxy import set_system_proxy
+print(json.dumps(set_system_proxy(enable=${enable ? "True" : "False"}, socks_host=${JSON.stringify(host)}, socks_port=${port == null ? "None" : Number(port)}, kind=${JSON.stringify(kind)})))
+`;
+  const r = await run(PY, ["-c", code]);
+  try {
+    const out = JSON.parse((r.out || "").trim() || "{}");
+    res.json(out);
+  } catch {
+    res.status(500).json({ ok: false, error: r.err || r.out });
+  }
+});
+
+const dist = process.env.UXP_WEB_DIST
+  ? path.resolve(process.env.UXP_WEB_DIST)
+  : path.join(__dirname, "../dist");
 if (fs.existsSync(dist)) {
   app.use(express.static(dist));
   app.get("*", (_req, res) => res.sendFile(path.join(dist, "index.html")));
+} else {
+  console.warn(`uxp backend: dist not found at ${dist}`);
 }
 
-app.listen(PORT, () => {
-  console.log(`uxp backend http://127.0.0.1:${PORT}  (repo=${ROOT})`);
-});
+/** Start HTTP server (used by CLI and Electron). */
+export function startBackend() {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(PORT, "127.0.0.1", () => {
+      console.log(`uxp backend http://127.0.0.1:${PORT}  (repo=${ROOT} instances=${INSTANCE_ROOT})`);
+      resolve(server);
+    });
+    server.on("error", reject);
+  });
+}
+
+export { app, PORT, ROOT, INSTANCE_ROOT };
+
+const entry = process.argv[1] ? path.resolve(process.argv[1]) : "";
+if (entry && entry === fileURLToPath(import.meta.url)) {
+  startBackend().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
