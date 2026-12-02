@@ -8,7 +8,7 @@
 | `uxpinstall` | CLI：create / deploy / **uninstall** / nft / … |
 | `uxpmon [CODE]` | 盯 **local** → `uxplocal.CODE` |
 | `uxpdiag [CODE]` | 盯 **serv** → `uxpserv.CODE` |
-| `web/` | Web 控制台（monitor + diagnose；:4499 + backend :2499） |
+| `web/` | Web 控制台（monitor + diagnose；:4499 + backend :2499；Electron → `uxp-web.exe`） |
 
 内部库：[`uxp/`](uxp/)。模板：[`template/`](template/)。
 
@@ -28,13 +28,20 @@ export PYTHONPATH=$PWD
 ./bin/uxpinstall create local --suffix 4 --remote jp1 --port-base 5048
 make -C /home/instance/uxplocal.4 up
 ./bin/uxpmon 4 --json
+
+make runtime-win32
+make -C template/uxplocal/win32 packages setup-msi   # → setup.msi + packages/
+# On Windows: run setup.msi → C:\Program Files\uxptools + System32\make.exe
+./bin/uxpinstall deploy local --host lenik-p73 --mode win32   # dev refresh of same tree
 ```
 
-Web：
+Windows 本地是 **裸机 PE**（非 Docker）：`setup.msi` 安装到 `Program Files\uxptools`；实例只用共享 `win32\supervisor.ps1`。见 [docs/win32-uxplocal.md](docs/win32-uxplocal.md)。
+
+Web / Electron：
 
 ```bash
-cd web && pnpm install && pnpm dev
-# web http://127.0.0.1:4499  backend http://127.0.0.1:2499
+cd web && pnpm dist:win
+./bin/uxpinstall deploy web --host lenik-p73   # → Program Files\uxptools\uxp-web.exe
 ```
 
 ## 布局

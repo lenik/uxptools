@@ -9,6 +9,89 @@ uxptools (1.1.3) unstable; urgency=medium
     summary (avoid oversized frames); rebuild table if summary is dropped.
   * Probe ETA: estimate from concurrency (100 global / 10 per tier) instead
     of a flat divisor; ProbeTable score column + default sort by score.
+  * Windows uxplocal: port/win32/{xray,ss-v2ray-plugin,shadowsocks-
+    rust,proxy-router} stages win32ports/.
+  * MODE=win32 lifecycle supervisor (sslocal/xray/proxy-router + PID
+    files); template win32/*.ps1.
+  * uxpinstall deploy local --mode win32 pushes win32ports + uxplocal.*
+    to Windows OpenSSH hosts.
+  * Docs: docs/win32-uxplocal.md; architecture notes for win32 local
+    deploy.
+  * Rename win32ports/ → runtime/win32/; port/win32 PREFIX defaults
+    there.
+  * uxplocal win32/: thin setup.exe (Inno) + external
+    package/{runtime,make,scripts}; installs GNU make with low-priority
+    PATH.
+  * Instance Makefile: Windows_NT branch drives supervisor.ps1 so
+    cmdline make up works after setup.
+  * win32/package → win32/packages (flat: sslocal/make/proxy-router +
+    scripts at root).
+  * uxplocal Makefile: install/remove OS service (systemd user unit or
+    Windows Scheduled Task).
+  * deploy local win32: remove remote dirs before scp -r (Windows
+    OpenSSH nests into existing dirs).
+  * deploy scp_tree: file-wise upload (Windows OpenSSH nests scp -r;
+    locked dirs block replace).
+  * web/: Electron portable (electron-builder) → uxp-web.exe; packaged
+    defaults use Program Files\uxptools + system Python.
+  * uxpinstall deploy web; deploy local also pushes uxpsetup.1 when
+    artifact exists.
+  * Docs: win32 is bare PE (not Docker); instance/uxpsetup.1 console
+    drop.
+  * Windows install: setup.msi/exe is canonical → Program
+    Files\uxptools; make.exe → System32; shared win32\ helpers.
+  * uxp-web.exe installs under Program Files\uxptools (not
+    home\instance\uxpsetup.1).
+  * deploy local refreshes the same Program Files tree; instances no
+    longer carry private win32\.
+  * uxp-web Electron: loadFile UI + Node child API (fix blank window
+    from express.static/asar hang).
+  * uxp-web Electron: use HashRouter under file:// (fix /C:/… route
+    mismatch).
+  * web backend: invoke uxpmon/uxpdiag/uxpinstall via python -m (Windows
+    has no shebang bin/); catch spawn ENOENT so API stays up.
+  * uxp-web: refuse Session 0/SSH launch; splash with progress; fast
+    netstat listen checks (fix empty Monitor); mon detail default --no-
+    probe; diagnose progress + fetch timeouts.
+  * win32 install-service: AtLogOn Limited without admin (fix Access
+    Denied); optional ELEVATE=1 for AtStartup+Highest; OS service state
+    + install/remove in uxpinstall and uxp-web LocalDetail.
+  * uxp-web LocalDetail: sticky Copy/Dismiss notice for ops (poll no
+    longer clears install errors); install API returns ok body; -
+    NoElevate for web.
+  * uxp-web: early splash; quiet CreateNoWindow supervisor (no black
+    consoles); install/remove progress SSE; startup task label (taskschd
+    not services.msc); TierDots context menu Open+System Proxy; skip
+    win32 ssl2 xchacha.
+  * win32 supervisor: spawn via Win32_Process.Create so make up children
+    survive SSH/supervisor exit (status no longer all DOWN).
+  * win32 Makefile: drop -WindowStyle Hidden from PSFLAGS (it hid the
+    make console).
+  * Tier 2 labels/tech: xchacha20-ietf-poly1305 (method already that in
+    conf); ssl2 SKIP message matches.
+  * win32/linux install: per-tier OS services (10 Windows Services /
+    systemd system units + router); one elevation for the batch; drop
+    Scheduled Task model.
+  * Add uxp-svc.exe Windows SCM host for sslocal/xray/python children.
+  * sysproxy: write ProxyServer as host:port (not socks=) so Windows
+    Settings shows 127.0.0.1:PORT; proxy-router accepts HTTP CONNECT for
+    system proxy.
+  * SS tiers 1-4: METHOD chacha20-ietf-poly1305 (replace deprecated
+    xchacha20-ietf-poly1305 / aes-256-gcm); win32 no longer skips ssl2.
+  * uxp-web LocalDetail: install progress says Windows/systemd services,
+    not Task Scheduler.
+  * Settings: default node (RMB Set as default), proxy modes
+    None/Global/Smart/Foreigns, DNS None/Global/Smart via local split-
+    proxy/split-dns + GeoIP/GFW lists; client.json under
+    uxptools/config.
+  * Web: /settings page + API /api/settings; stage split-* into
+    runtime/win32 and win32 packages.
+  * uxp-web: i18n Settings/tier menus (en+zh); prefer system Node for
+    API; faster port poll.
+  * split-proxy: fix idna encode on Python 3.12; win32 spawn via WMI
+    .cmd (survive OpenSSH job).
+  * split-proxy: fix idna encode on Python 3.12; win32 spawn via WMI
+    .cmd (survive OpenSSH job).
 
  -- Lenik (谢继雷) <lenik@bodz.net>  Sat, 28 Nov 2026 08:32:43 +0800
 

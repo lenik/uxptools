@@ -27,10 +27,13 @@ Live under `/home/instance/` only:
 | Path | Runtime |
 |------|---------|
 | `uxpserv.<suffix>` | `MODE=docker` compose **or** `MODE=bare` user systemd + **nftconf** |
-| `uxplocal.<suffix>` | `MODE=docker` **or** `MODE=bare` (ss-local/xray/proxy-router) |
+| `uxplocal.<suffix>` | `MODE=docker` **or** `MODE=bare` (ss-local/xray/proxy-router) **or** `MODE=win32` (Windows + `runtime/win32`) |
 | `backup/<ts>-<name>/` | Before regenerate/overwrite |
 
 Docker instances are **not** wrapped in systemd. Same Makefile API: `prepare up down restart status logs` (+ `nft` on serv).
+
+Windows local clients: [`docs/win32-uxplocal.md`](win32-uxplocal.md) — bare PE via **`setup.msi`** → `C:\Program Files\uxptools` (`runtime`, shared `win32\`, `uxp-web.exe`) + `System32\make.exe`; instances under `C:\home\instance\uxplocal.*` have no private `win32\`. Deploy SCP is a refresh path, not the installer.
+`make install` → **10 per-tier OS services** (Windows `services.msc` / Linux systemd system units) + router; one elevation for the batch.
 
 ## Channels (10)
 
@@ -41,7 +44,7 @@ Remote listen: `10000 + 527 * tier` (tier4 public front remains `:443`).
 | Tier | Remote | Tech | priority |
 |------|--------|------|----------|
 | 1 | :10527 | SS AEAD | low |
-| 2 | :11054 | SS xchacha | low |
+| 2 | :11054 | SS chacha20-ietf-poly1305 | low |
 | 3 | :11581 | SS+WS | medium |
 | 4 | :443 WSS (:12108 backend) | SS+WSS | high |
 | 5 | :12635 | VLESS Reality | high |
@@ -56,6 +59,7 @@ Remote listen: `10000 + 527 * tier` (tier4 public front remains `:443`).
 
 ```bash
 uxpinstall deploy serv --host jp1 --user lenik2017 --mode bare --suffix 1
+uxpinstall deploy local --host lenik-p73 --mode win32               # Windows uxplocal.*
 uxpinstall -u --host jp1 --user lenik2017 --mode bare --suffix 1   # or: uninstall serv ...
 uxpsetup -b deploy serv --host jp1 --mode bare                     # batch = uxpinstall
 uxpsetup -u --host jp1 --mode bare                                 # GUI uninstall mode
