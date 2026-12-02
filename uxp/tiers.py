@@ -21,15 +21,15 @@ def remote_port_for(tier: int) -> int:
 TIER_META: dict[int, dict[str, Any]] = {
     1: {
         "label": "SS AEAD",
-        "tech": "shadowsocks-aes-256-gcm",
+        "tech": "shadowsocks-chacha20-ietf-poly1305",
         "priority": "low",
         "remote_port": remote_port_for(1),  # 10527
         "color": "#5b8def",
         "kind": "ss",
     },
     2: {
-        "label": "SS xchacha",
-        "tech": "shadowsocks-xchacha20",
+        "label": "SS chacha20-ietf-poly1305",
+        "tech": "shadowsocks-chacha20-ietf-poly1305",
         "priority": "low",
         "remote_port": remote_port_for(2),  # 11054
         "color": "#6c5ce7",

@@ -11,28 +11,28 @@ uci set shadowsocks-libev.sss0=server
 uci set shadowsocks-libev.sss0.server="$KR1_HOST"
 uci set shadowsocks-libev.sss0.server_port='20527'
 uci set shadowsocks-libev.sss0.password='chAngEiT2'
-uci set shadowsocks-libev.sss0.method='xchacha20-ietf-poly1305'
+uci set shadowsocks-libev.sss0.method='chacha20-ietf-poly1305'
 
 uci -q delete shadowsocks-libev.sss1 || true
 uci set shadowsocks-libev.sss1=server
 uci set shadowsocks-libev.sss1.server="$KR1_HOST"
 uci set shadowsocks-libev.sss1.server_port='10527'
 uci set shadowsocks-libev.sss1.password='chAngEiT1'
-uci set shadowsocks-libev.sss1.method='aes-256-gcm'
+uci set shadowsocks-libev.sss1.method='chacha20-ietf-poly1305'
 
 uci -q delete shadowsocks-libev.sss2 || true
 uci set shadowsocks-libev.sss2=server
 uci set shadowsocks-libev.sss2.server="$KR1_HOST"
 uci set shadowsocks-libev.sss2.server_port='20527'
 uci set shadowsocks-libev.sss2.password='chAngEiT2'
-uci set shadowsocks-libev.sss2.method='xchacha20-ietf-poly1305'
+uci set shadowsocks-libev.sss2.method='chacha20-ietf-poly1305'
 
 uci -q delete shadowsocks-libev.sss3 || true
 uci set shadowsocks-libev.sss3=server
 uci set shadowsocks-libev.sss3.server="$KR1_HOST"
 uci set shadowsocks-libev.sss3.server_port='30527'
 uci set shadowsocks-libev.sss3.password='chAngEiT3'
-uci set shadowsocks-libev.sss3.method='aes-256-gcm'
+uci set shadowsocks-libev.sss3.method='chacha20-ietf-poly1305'
 uci set shadowsocks-libev.sss3.plugin='v2ray-plugin'
 uci set shadowsocks-libev.sss3.plugin_opts='mode=websocket;host=www.microsoft.com;path=/c/msdownload'
 
@@ -41,7 +41,7 @@ uci set shadowsocks-libev.sss4=server
 uci set shadowsocks-libev.sss4.server='acquisync.com'
 uci set shadowsocks-libev.sss4.server_port='443'
 uci set shadowsocks-libev.sss4.password='chAngEiT4'
-uci set shadowsocks-libev.sss4.method='aes-256-gcm'
+uci set shadowsocks-libev.sss4.method='chacha20-ietf-poly1305'
 uci set shadowsocks-libev.sss4.plugin='v2ray-plugin'
 uci set shadowsocks-libev.sss4.plugin_opts='tls;mode=websocket;host=acquisync.com;path=/api/sync/stream'
 
@@ -52,7 +52,7 @@ uci set shadowsocks-libev.sss5.disabled='1'
 uci set shadowsocks-libev.sss5.server="$KR1_HOST"
 uci set shadowsocks-libev.sss5.server_port='50527'
 uci set shadowsocks-libev.sss5.password='chAngEiT5'
-uci set shadowsocks-libev.sss5.method='aes-256-gcm'
+uci set shadowsocks-libev.sss5.method='chacha20-ietf-poly1305'
 
 # ss_local ssl1–ssl4 (ssl5 = xray socks)
 # Keep legacy unnamed ss_local on 7810 → sss0 if present
