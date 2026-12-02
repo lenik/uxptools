@@ -4,12 +4,17 @@ from __future__ import annotations
 import json
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 from uxp.core.instance import Instance, Role, list_instances, resolve_instance
 from uxp.lifecycle import ops
+
+# One netstat snapshot is much faster than 11× TCP connect timeouts on Windows.
+_LISTEN_CACHE: tuple[float, set[int]] | None = None
+_LISTEN_TTL = 1.0
 
 
 def collect_local_status(inst: Instance) -> dict[str, Any]:
@@ -30,11 +35,12 @@ def collect_local_status(inst: Instance) -> dict[str, Any]:
     except Exception as e:
         info["service"] = str(e)
 
+    listening = _listening_ports()
     for i, port in enumerate(inst.socks_ports(), start=1):
         ch = {
             "tier": i,
             "port": port,
-            "listening": _port_open("127.0.0.1", port),
+            "listening": port in listening,
             "latency_ms": None,
         }
         info["channels"].append(ch)
@@ -43,7 +49,7 @@ def collect_local_status(inst: Instance) -> dict[str, Any]:
     if rport:
         info["router"] = {
             "port": rport,
-            "listening": _port_open("127.0.0.1", rport),
+            "listening": rport in listening,
             "selection": _read_router_selection(inst.path),
         }
     return info
@@ -57,7 +63,69 @@ def probe_latency(inst: Instance, *, host: str = "www.baidu.com", timeout: float
     return out
 
 
-def _port_open(host: str, port: int, timeout: float = 0.4) -> bool:
+def _listening_ports() -> set[int]:
+    """Return local TCP ports currently in LISTEN state (cached briefly)."""
+    global _LISTEN_CACHE
+    now = time.monotonic()
+    if _LISTEN_CACHE and now - _LISTEN_CACHE[0] < _LISTEN_TTL:
+        return _LISTEN_CACHE[1]
+    ports: set[int] = set()
+    try:
+        if sys.platform == "win32":
+            cp = subprocess.run(
+                ["netstat", "-ano", "-p", "tcp"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+            for line in (cp.stdout or "").splitlines():
+                # TCP    0.0.0.0:50181    0.0.0.0:0    LISTENING    1234
+                if "LISTENING" not in line.upper():
+                    continue
+                parts = line.split()
+                if len(parts) < 2:
+                    continue
+                local = parts[1]
+                if ":" not in local:
+                    continue
+                try:
+                    ports.add(int(local.rsplit(":", 1)[-1]))
+                except ValueError:
+                    continue
+        else:
+            cp = subprocess.run(
+                ["ss", "-lntH"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=3,
+            )
+            if cp.returncode == 0 and (cp.stdout or "").strip():
+                for line in cp.stdout.splitlines():
+                    # LISTEN 0 128 0.0.0.0:50181 0.0.0.0:*
+                    parts = line.split()
+                    if len(parts) < 4:
+                        continue
+                    local = parts[3]
+                    if ":" not in local:
+                        continue
+                    try:
+                        ports.add(int(local.rsplit(":", 1)[-1]))
+                    except ValueError:
+                        continue
+            else:
+                # Fallback: empty set → per-port connect below if needed
+                ports = set()
+    except Exception:
+        ports = set()
+    _LISTEN_CACHE = (now, ports)
+    return ports
+
+
+def _port_open(host: str, port: int, timeout: float = 0.15) -> bool:
+    if host in ("127.0.0.1", "localhost", "::1"):
+        return port in _listening_ports()
     return _connect_ms(host, port, timeout=timeout) is not None
 
 

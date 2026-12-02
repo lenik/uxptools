@@ -29,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", help="SSH user")
     p.add_argument("--password", help="SSH password (session only)")
     p.add_argument("--sudo-password", help="sudo password (session only)")
-    p.add_argument("--mode", choices=["docker", "bare"], help="runtime mode default")
+    p.add_argument("--mode", choices=["docker", "bare", "win32"], help="runtime mode default")
     p.add_argument("--suffix", help="instance suffix default")
     p.add_argument("--keep-files", action="store_true", help="uninstall: stop only, keep instance dir")
     p.add_argument("--no-nft-unload", action="store_true", help="uninstall: do not nftconf unload")
@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("list", help="list instances")
     sp.add_argument("role", choices=["local", "serv"])
-    sp.add_argument("--host", help="list remote via SSH host (serv only)")
+    sp.add_argument("--host", help="list remote via SSH host (serv or win32 local)")
 
     sp = sub.add_parser("next-suffix")
     sp.add_argument("role", choices=["local", "serv"])
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("create")
     sp.add_argument("role", choices=["local", "serv"])
     sp.add_argument("--suffix")
-    sp.add_argument("--mode", choices=["docker", "bare"], default="docker")
+    sp.add_argument("--mode", choices=["docker", "bare", "win32"], default="docker")
     sp.add_argument("--remote", help="uxplocal REMOTE")
     sp.add_argument("--port-base", dest="port_base")
     sp.add_argument("--site", help="uxpserv UXP_SITE")
@@ -69,6 +69,24 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(life)
         sp.add_argument("name")
 
+    sp = sub.add_parser(
+        "install",
+        help="install OS services (systemd system units / Windows Services; one per tier)",
+    )
+    sp.add_argument("name")
+    sp = sub.add_parser(
+        "remove",
+        help="remove OS services (systemd system units / Windows Services)",
+    )
+    sp.add_argument("name")
+    sp.add_argument(
+        "--keep-running",
+        action="store_true",
+        help="win32: delete services but leave processes up",
+    )
+    sp = sub.add_parser("service", help="show OS service state for an instance")
+    sp.add_argument("name")
+
     sp = sub.add_parser("channel", help="start/stop one tier (local SOCKS or server listen) or smart router")
     sp.add_argument("action", choices=["up", "down"])
     sp.add_argument("name", help="uxplocal.N or uxpserv.N")
@@ -77,16 +95,30 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--host", help="SSH host for remote uxpserv channel control")
     sp.add_argument("--user", help="SSH user for remote channel control")
 
-    sp = sub.add_parser("deploy", help="deploy uxpserv to remote")
-    sp.add_argument("role", nargs="?", default="serv", choices=["serv"])
+    sp = sub.add_parser("deploy", help="deploy uxpserv|uxplocal|uxp-web to remote")
+    sp.add_argument("role", nargs="?", default="serv", choices=["serv", "local", "web"])
     sp.add_argument("--host")
     sp.add_argument("--port", type=int)
     sp.add_argument("--user")
     sp.add_argument("--password")
     sp.add_argument("--sudo-password")
-    sp.add_argument("--mode", choices=["docker", "bare"])
+    sp.add_argument("--mode", choices=["docker", "bare", "win32"])
     sp.add_argument("--suffix")
     sp.add_argument("--no-bootstrap", action="store_true")
+    sp.add_argument(
+        "--build-web",
+        action="store_true",
+        help="for role=web: run pnpm dist:win before deploy",
+    )
+    sp.add_argument(
+        "--remote-root",
+        help="remote instance root (win32 local default C:/home/instance)",
+    )
+    sp.add_argument(
+        "--remote-win32ports",
+        default="C:/Program Files/uxptools/runtime/win32",
+        help="remote runtime/win32 prefix (UXP_RUNTIME)",
+    )
 
     sp = sub.add_parser("uninstall", help="uninstall uxpserv (docker|bare)")
     sp.add_argument("role", nargs="?", default="serv", choices=["serv"])
@@ -147,10 +179,23 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "list":
         if getattr(args, "host", None):
             from uxp.deploy.ssh import SSHTarget
-            from uxp.deploy.serv import list_remote_serv
 
-            for n in list_remote_serv(SSHTarget(host=args.host)):
-                print(n)
+            tgt = SSHTarget(
+                host=args.host,
+                port=_pick(args, "port"),
+                user=_pick(args, "user"),
+                password=_pick(args, "password"),
+            )
+            if args.role == "local":
+                from uxp.deploy.local_win32 import list_remote_local
+
+                for n in list_remote_local(tgt):
+                    print(n)
+            else:
+                from uxp.deploy.serv import list_remote_serv
+
+                for n in list_remote_serv(tgt):
+                    print(n)
             return 0
         for inst in list_instances(args.role, root=root):
             print(f"{inst.name}\tmode={inst.mode}\tpath={inst.path}")
@@ -212,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         write_env(env_path, updates)
         return 0
 
-    if cmd in ("prepare", "up", "down", "restart", "status", "logs"):
+    if cmd in ("prepare", "up", "down", "restart", "status", "logs", "install", "remove", "service"):
         path = _path(root, args.name)
         if cmd == "prepare":
             ops.prepare(path)
@@ -228,6 +273,23 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if cmd == "logs":
             return ops.logs(path, follow=True)
+        if cmd == "service":
+            import json
+
+            print(json.dumps(ops.service_state(path), indent=2))
+            return 0
+        if cmd == "install":
+            import json
+
+            out = ops.install_service(path)
+            print(json.dumps(out, indent=2))
+            return 0 if out.get("ok") else 1
+        if cmd == "remove":
+            import json
+
+            out = ops.remove_service(path, keep_running=bool(getattr(args, "keep_running", False)))
+            print(json.dumps(out, indent=2))
+            return 0 if out.get("ok") else 1
 
     if cmd == "channel":
         import json
@@ -263,19 +325,53 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == "deploy":
         from uxp.deploy.ssh import SSHTarget
-        from uxp.deploy.serv import deploy_serv
 
         host = _pick(args, "host")
         if not host:
             raise SystemExit("deploy requires --host")
+        role = getattr(args, "role", None) or "serv"
+        tgt = SSHTarget(
+            host=host,
+            port=_pick(args, "port"),
+            user=_pick(args, "user"),
+            password=_pick(args, "password"),
+            sudo_password=_pick(args, "sudo_password"),
+        )
+        if role == "local":
+            from uxp.deploy.local_win32 import deploy_local_win32
+
+            mode = _pick(args, "mode", default="win32")
+            if mode != "win32":
+                raise SystemExit("deploy local currently supports --mode win32 only")
+            names = deploy_local_win32(
+                tgt,
+                suffix=_pick(args, "suffix"),
+                local_root=root,
+                remote_root=_pick(args, "remote_root", default="C:/home/instance"),
+                remote_win32ports=_pick(
+                    args, "remote_win32ports", default="C:/Program Files/uxptools/runtime/win32"
+                ),
+                push_ports=not getattr(args, "no_bootstrap", False),
+            )
+            print("\n".join(names))
+            return 0
+
+        if role == "web":
+            from uxp.deploy.web_win32 import deploy_web_win32
+
+            path = deploy_web_win32(
+                tgt,
+                remote_uxp="C:/Program Files/uxptools",
+                instance_root=root,
+                build=bool(getattr(args, "build_web", False)),
+            )
+            print(path)
+            return 0
+
+        from uxp.deploy.serv import deploy_serv
+
         name = deploy_serv(
-            SSHTarget(
-                host=host,
-                port=_pick(args, "port"),
-                user=_pick(args, "user"),
-                password=_pick(args, "password"),
-                sudo_password=_pick(args, "sudo_password"),
-            ),
+            tgt,
             suffix=_pick(args, "suffix", default="1"),
             mode=_pick(args, "mode", default="bare"),
             local_root=root,

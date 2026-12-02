@@ -294,8 +294,8 @@ def _update_serv_tier_port(
                 break
     if hit is None:
         profiles = {
-            1: "aes-256-gcm",
-            2: "xchacha",
+            1: "chacha20-ietf-poly1305",
+            2: "chacha20-ietf-poly1305",
             3: "websocket",
             4: "wss",
             5: "reality",

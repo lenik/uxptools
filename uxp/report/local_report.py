@@ -89,9 +89,29 @@ def report_local(inst: Instance, *, probe: bool = True) -> dict[str, Any]:
         },
         "service_text": base.get("service") or "",
         "service": _parse_service(base.get("service") or ""),
-        "controls": ["up", "down", "restart", "probe", "logs", "status"],
+        "controls": [
+            "up",
+            "down",
+            "restart",
+            "probe",
+            "logs",
+            "status",
+            "install",
+            "remove",
+        ],
         "latency_ms": {str(k): v for k, v in latency.items()},
     }
+    try:
+        from uxp.lifecycle.service import service_state
+
+        report["os_service"] = service_state(inst)
+    except Exception as e:
+        report["os_service"] = {
+            "state": "failed",
+            "name": None,
+            "kind": None,
+            "detail": str(e),
+        }
     return report
 
 

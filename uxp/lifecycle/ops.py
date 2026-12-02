@@ -65,6 +65,10 @@ def os_environ_with_repo(inst: Instance) -> dict:
 def up(obj: Instance | Path | str) -> int:
     inst = _inst(obj)
     prepare(inst)
+    if inst.mode == "win32":
+        from uxp.lifecycle import win32
+
+        return win32.up(inst.path)
     if inst.mode == "bare":
         from uxp.lifecycle import bare
 
@@ -74,6 +78,10 @@ def up(obj: Instance | Path | str) -> int:
 
 def down(obj: Instance | Path | str) -> int:
     inst = _inst(obj)
+    if inst.mode == "win32":
+        from uxp.lifecycle import win32
+
+        return win32.down(inst.path)
     if inst.mode == "bare":
         from uxp.lifecycle import bare
 
@@ -88,6 +96,10 @@ def restart(obj: Instance | Path | str) -> int:
 
 def status(obj: Instance | Path | str) -> str:
     inst = _inst(obj)
+    if inst.mode == "win32":
+        from uxp.lifecycle import win32
+
+        return win32.status(inst.path)
     if inst.mode == "bare":
         from uxp.lifecycle import bare
 
@@ -98,6 +110,10 @@ def status(obj: Instance | Path | str) -> str:
 
 def logs(obj: Instance | Path | str, *, follow: bool = False, lines: int = 200) -> int:
     inst = _inst(obj)
+    if inst.mode == "win32":
+        from uxp.lifecycle import win32
+
+        return win32.logs(inst.path, follow=follow, lines=lines)
     if inst.mode == "bare":
         from uxp.lifecycle import bare
 
@@ -119,3 +135,21 @@ def logs(obj: Instance | Path | str, *, follow: bool = False, lines: int = 200) 
     if follow:
         cmd.append("-f")
     return subprocess.call(cmd, env=os_environ_with_repo(inst))
+
+
+def install_service(obj: Instance | Path | str) -> dict:
+    from uxp.lifecycle.service import install_service as _install
+
+    return _install(_inst(obj))
+
+
+def remove_service(obj: Instance | Path | str, *, keep_running: bool = False) -> dict:
+    from uxp.lifecycle.service import remove_service as _remove
+
+    return _remove(_inst(obj), keep_running=keep_running)
+
+
+def service_state(obj: Instance | Path | str) -> dict:
+    from uxp.lifecycle.service import service_state as _state
+
+    return _state(_inst(obj))
