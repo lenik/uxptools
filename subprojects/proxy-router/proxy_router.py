@@ -143,19 +143,17 @@ class Router:
         pool = sorted(pool, key=lambda b: (PRI_RANK.get(b.priority, 9), -b.last_ok))
         return pool[0] if pool else None
 
-    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        peer = writer.get_extra_info("peername")
+    async def _open_backend(self, peer) -> tuple[Optional[Backend], Optional[asyncio.StreamReader], Optional[asyncio.StreamWriter]]:
         b = self.pick()
         if not b:
             self.emit(self._event_log, {"event": "no_backend", "peer": peer})
-            writer.close()
-            return
+            return None, None, None
         self.stats.picks[b.key] = self.stats.picks.get(b.key, 0) + 1
-        t0 = time.time()
         try:
             br, bw = await asyncio.wait_for(
                 asyncio.open_connection(b.host, b.port), timeout=5.0
             )
+            return b, br, bw
         except Exception as e:
             self.stats.fails[b.key] = self.stats.fails.get(b.key, 0) + 1
             b.ok = False
@@ -169,7 +167,6 @@ class Router:
                     "error": str(e),
                 },
             )
-            # try next lower
             for alt in sorted(
                 [x for x in self.backends if x is not b],
                 key=lambda x: PRI_RANK.get(x.priority, 9),
@@ -178,46 +175,192 @@ class Router:
                     br, bw = await asyncio.wait_for(
                         asyncio.open_connection(alt.host, alt.port), timeout=5.0
                     )
-                    b = alt
-                    self.stats.picks[b.key] = self.stats.picks.get(b.key, 0) + 1
-                    break
+                    self.stats.picks[alt.key] = self.stats.picks.get(alt.key, 0) + 1
+                    return alt, br, bw
                 except Exception:
                     continue
-            else:
+            return None, None, None
+
+    async def _socks5_connect(
+        self, br: asyncio.StreamReader, bw: asyncio.StreamWriter, host: str, port: int
+    ) -> None:
+        """SOCKS5 CONNECT through an already-open backend (no-auth)."""
+        bw.write(b"\x05\x01\x00")
+        await bw.drain()
+        resp = await asyncio.wait_for(br.readexactly(2), timeout=5.0)
+        if resp != b"\x05\x00":
+            raise RuntimeError("socks auth rejected")
+        try:
+            hb = host.encode("idna")
+        except Exception:
+            hb = host.encode("ascii", errors="replace")
+        if not hb or len(hb) > 255:
+            raise RuntimeError("host too long")
+        bw.write(b"\x05\x01\x00\x03" + bytes([len(hb)]) + hb + struct.pack("!H", port))
+        await bw.drain()
+        hdr = await asyncio.wait_for(br.readexactly(4), timeout=10.0)
+        if hdr[1] != 0:
+            raise RuntimeError(f"socks connect rep={hdr[1]}")
+        atyp = hdr[3]
+        if atyp == 1:
+            await asyncio.wait_for(br.readexactly(4 + 2), timeout=5.0)
+        elif atyp == 3:
+            ln = (await asyncio.wait_for(br.readexactly(1), timeout=5.0))[0]
+            await asyncio.wait_for(br.readexactly(ln + 2), timeout=5.0)
+        elif atyp == 4:
+            await asyncio.wait_for(br.readexactly(16 + 2), timeout=5.0)
+        else:
+            raise RuntimeError(f"socks atyp={atyp}")
+
+    @staticmethod
+    async def _pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
+        try:
+            while True:
+                data = await src.read(65536)
+                if not data:
+                    break
+                dst.write(data)
+                await dst.drain()
+        except Exception:
+            pass
+        finally:
+            try:
+                dst.close()
+            except Exception:
+                pass
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """Accept SOCKS5 *or* HTTP CONNECT/absolute-URI (for Windows system proxy)."""
+        peer = writer.get_extra_info("peername")
+        t0 = time.time()
+        try:
+            first = await asyncio.wait_for(reader.readexactly(1), timeout=10.0)
+        except Exception:
+            writer.close()
+            return
+
+        # --- HTTP proxy (Windows system proxy uses host:port without socks=) ---
+        if first not in (b"\x05",):
+            try:
+                rest = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10.0)
+            except Exception:
                 writer.close()
                 return
+            head = first + rest
+            try:
+                line = head.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
+                method, target, _ = line.split(" ", 2)
+            except Exception:
+                writer.close()
+                return
+            host: str
+            port: int
+            leftover = b""
+            if method.upper() == "CONNECT":
+                # CONNECT host:port HTTP/1.1
+                hp = target.strip()
+                if hp.startswith("[") and "]" in hp:
+                    host = hp[1 : hp.index("]")]
+                    port = int(hp.split("]:")[-1]) if "]:" in hp else 443
+                elif hp.count(":") == 1:
+                    host, ps = hp.split(":")
+                    port = int(ps)
+                else:
+                    host, port = hp, 443
+            else:
+                # Absolute-form GET http://host/path
+                from urllib.parse import urlparse
 
+                u = urlparse(target)
+                if not u.hostname:
+                    writer.write(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
+                    await writer.drain()
+                    writer.close()
+                    return
+                host = u.hostname
+                port = u.port or (443 if u.scheme == "https" else 80)
+                # Rebuild request with path-form for origin server via SOCKS tunnel
+                path = u.path or "/"
+                if u.query:
+                    path += "?" + u.query
+                headers = head.split(b"\r\n", 1)[1] if b"\r\n" in head else b"\r\n\r\n"
+                leftover = (
+                    f"{method} {path} HTTP/1.1\r\n".encode("latin-1")
+                    + headers
+                )
+
+            b, br, bw = await self._open_backend(peer)
+            if not b or br is None or bw is None:
+                if method.upper() == "CONNECT":
+                    writer.write(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                    await writer.drain()
+                writer.close()
+                return
+            self.emit(
+                self._event_log,
+                {
+                    "event": "pick",
+                    "proto": "http",
+                    "backend": b.key,
+                    "priority": b.priority,
+                    "peer": peer,
+                    "target": f"{host}:{port}",
+                },
+            )
+            try:
+                await self._socks5_connect(br, bw, host, port)
+            except Exception as e:
+                self.emit(
+                    self._event_log,
+                    {"event": "http_socks_fail", "backend": b.key, "error": str(e), "peer": peer},
+                )
+                writer.write(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                await writer.drain()
+                bw.close()
+                writer.close()
+                return
+            if method.upper() == "CONNECT":
+                writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                await writer.drain()
+            elif leftover:
+                bw.write(leftover)
+                await bw.drain()
+            await asyncio.gather(self._pipe(reader, bw), self._pipe(br, writer))
+            self.emit(
+                self._event_log,
+                {
+                    "event": "close",
+                    "proto": "http",
+                    "backend": b.key,
+                    "peer": peer,
+                    "duration_ms": round((time.time() - t0) * 1000, 1),
+                },
+            )
+            return
+
+        # --- SOCKS5: first byte already read; prepend then transparent pipe to backend ---
+        b, br, bw = await self._open_backend(peer)
+        if not b or br is None or bw is None:
+            writer.close()
+            return
         self.emit(
             self._event_log,
             {
                 "event": "pick",
+                "proto": "socks",
                 "backend": b.key,
                 "priority": b.priority,
                 "peer": peer,
             },
         )
-
-        async def pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
-            try:
-                while True:
-                    data = await src.read(65536)
-                    if not data:
-                        break
-                    dst.write(data)
-                    await dst.drain()
-            except Exception:
-                pass
-            finally:
-                try:
-                    dst.close()
-                except Exception:
-                    pass
-
-        await asyncio.gather(pipe(reader, bw), pipe(br, writer))
+        bw.write(first)
+        await bw.drain()
+        await asyncio.gather(self._pipe(reader, bw), self._pipe(br, writer))
         self.emit(
             self._event_log,
             {
                 "event": "close",
+                "proto": "socks",
                 "backend": b.key,
                 "priority": b.priority,
                 "peer": peer,
