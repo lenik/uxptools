@@ -32,7 +32,9 @@ Live under `/home/instance/` only:
 
 Docker instances are **not** wrapped in systemd. Same Makefile API: `prepare up down restart status logs` (+ `nft` on serv).
 
-Windows local clients: [`docs/win32-uxplocal.md`](win32-uxplocal.md) — bare PE via **`setup.msi`** → `C:\Program Files\uxptools` (`runtime`, shared `win32\`, `uxp-web.exe`) + `System32\make.exe`; instances under `C:\home\instance\uxplocal.*` have no private `win32\`. Deploy SCP is a refresh path, not the installer.
+Windows local clients: [`docs/win32-uxplocal.md`](win32-uxplocal.md) — bare PE via **`port/win32/setup.msi`** → `C:\Program Files\uxptools` (`runtime`, shared `win32\` helpers from `port/win32`, unpacked `uxp-web\`) + `System32\make.exe`; instances under `C:\home\instance\uxplocal.*` have no private `win32\`. Deploy SCP is a refresh path, not the installer.
+
+OS dependency ports (FreeBSD-style): `port/win32` → PE bins; `port/linux` → CLI + **libxray** + geo/split; `port/xray-core` + `port/{android,ios,macos}` → **libxray** + geo for native apps. See [`docs/native-apps.md`](native-apps.md) — WebView SPA + VPN, not Termux.
 `make install` → **10 per-tier OS services** (Windows `services.msc` / Linux systemd system units) + router; one elevation for the batch.
 
 ## Channels (10)

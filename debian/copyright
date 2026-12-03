@@ -3,3 +3,9 @@ Upstream-Name: uxptools
 Files: *
 Copyright: 2026 UXP Maintainers
 License: MIT
+
+Files: port/xray-core/work/Xray-core/*
+Copyright: XTLS/Xray-core authors
+License: MPL-2.0
+Comment: Fetched by make -C port/xray-core fetch; redistributed as libxray
+ in native apps. See port/xray-core/THIRD_PARTY.md.

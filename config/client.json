@@ -1,0 +1,7 @@
+{
+  "proxy_mode": "none",
+  "dns_mode": "none",
+  "default_node": null,
+  "split_proxy_listen": "127.0.0.1:17890",
+  "split_dns_listen": "127.0.0.1:15353"
+}

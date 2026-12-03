@@ -1,0 +1,17 @@
+// Reference route table for native hosts (Kotlin / Swift mirror).
+// See docs/api-native-v1.md
+
+HEALTH          GET  /api/health
+ABOUT           GET  /api/about
+INSTANCES       GET  /api/instances
+MON_ALL         GET  /api/mon
+MON_ONE         GET  /api/mon/:code
+MON_STREAM      GET  /api/mon/:code?stream=1
+LIFE            POST /api/life/:name/:action
+LIFE_CHANNEL    POST /api/life/:name/channel/:action
+SYSPROXY_GET    GET  /api/sysproxy
+SYSPROXY_POST   POST /api/sysproxy
+SETTINGS_GET    GET  /api/settings
+SETTINGS_PUT    PUT  /api/settings
+DEFAULT_NODE    POST /api/settings/default-node
+PROBE           POST /api/probe/:code

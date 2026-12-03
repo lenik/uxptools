@@ -30,7 +30,7 @@ make -C /home/instance/uxplocal.4 up
 ./bin/uxpmon 4 --json
 
 make runtime-win32
-make -C template/uxplocal/win32 packages setup-msi   # → setup.msi + packages/
+make -C port/win32 packages setup-msi   # → port/win32/setup.msi + packages/
 # On Windows: run setup.msi → C:\Program Files\uxptools + System32\make.exe
 ./bin/uxpinstall deploy local --host lenik-p73 --mode win32   # dev refresh of same tree
 ```
@@ -41,7 +41,15 @@ Web / Electron：
 
 ```bash
 cd web && pnpm dist:win
-./bin/uxpinstall deploy web --host lenik-p73   # → Program Files\uxptools\uxp-web.exe
+./bin/uxpinstall deploy web --host lenik-p73   # → Program Files\uxptools\uxp-web\
+```
+
+Native apps（uxp-web 替代：WebView + VPN + libxray）：见 [docs/native-apps.md](docs/native-apps.md)。
+
+```bash
+make -C port/xray-core linux-test
+make -C port/android install    # libxray.so（需 NDK）
+# app/android · app/ios
 ```
 
 ## 布局
@@ -51,7 +59,9 @@ uxp/           Python 共享库
 bin/           开发用入口
 template/      生成实例的骨架
 web/           Node/React 前端 + Express backend
+app/           原生 Android / iOS / macOS 宿主
+port/          win32 PE + linux + xray-core libxray + android/ios/macos
 debian/        uxptools 打包
 docker/        uxpserv / uxplocal 镜像
-docs/          architecture + bare-vs-docker
+docs/          architecture + native-apps + bare-vs-docker
 ```

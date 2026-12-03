@@ -12,12 +12,18 @@ INSTANCE_ROOT ?= /home/instance
 	up-local down-local up-serv \
 	sync-s1 sync-a10 pull-s1 \
 	runtime-win32 runtime-win32-install \
+	runtime-android runtime-ios runtime-macos runtime-linux \
+	runtime-linux-install \
 	openwrt-install openwrt-test docs
 
 help:
 	@echo "youshape / uxp"
 	@echo "  make vendor           - fetch xray (+ plugin) into vendor/"
 	@echo "  make runtime-win32    - fetch Windows deps → runtime/win32/ (port/win32)"
+	@echo "  make runtime-android  - libxray → runtime/android/ (native app)"
+	@echo "  make runtime-ios      - libxray → runtime/ios/ (native app)"
+	@echo "  make runtime-macos    - libxray → runtime/macos/ (native app)"
+	@echo "  make runtime-linux    - libxray + CLI + geo → runtime/linux/"
 	@echo "  make build            - build uxpserv:1.0 + uxplocal:1.0"
 	@echo "  make push             - push images → \$$ZOT (s1 zot :2828)"
 	@echo "  make sync-s1          - rsync scripts+instances → s1:/home/instance/"
@@ -27,7 +33,7 @@ help:
 	@echo "  make up-serv          - \$$INSTANCE_ROOT/uxpserv.1 up"
 	@echo "Layout: \$$INSTANCE_ROOT/{uxplocal.*,uxpserv.1}  template/  docker/  uxp/  web/"
 	@echo "Ports:  .1→kr1 :5018x  .2→s1 :5028x  .3→a10 :5038x  .4→jp1 :5048x"
-	@echo "Win32:  port/win32 → runtime/win32/  instance win32/setup.exe + package/"
+	@echo "Win32:  port/win32 → runtime/win32/ + setup.msi/packages/ (helpers in port/win32)"
 
 
 sync-s1:
@@ -46,9 +52,25 @@ vendor:
 	./scripts/fetch-bins.sh
 
 RUNTIME_WIN32_PREFIX ?= $(abspath ./runtime/win32)
+RUNTIME_ANDROID_PREFIX ?= $(abspath ./runtime/android)
+RUNTIME_IOS_PREFIX ?= $(abspath ./runtime/ios)
+RUNTIME_MACOS_PREFIX ?= $(abspath ./runtime/macos)
+RUNTIME_LINUX_PREFIX ?= $(abspath ./runtime/linux)
 
 runtime-win32 runtime-win32-install win32ports win32ports-install:
 	$(MAKE) -C port/win32 install PREFIX="$(RUNTIME_WIN32_PREFIX)"
+
+runtime-android:
+	$(MAKE) -C port/android install PREFIX="$(RUNTIME_ANDROID_PREFIX)"
+
+runtime-ios:
+	$(MAKE) -C port/ios install PREFIX="$(RUNTIME_IOS_PREFIX)"
+
+runtime-macos:
+	$(MAKE) -C port/macos install PREFIX="$(RUNTIME_MACOS_PREFIX)"
+
+runtime-linux runtime-linux-install:
+	$(MAKE) -C port/linux install PREFIX="$(RUNTIME_LINUX_PREFIX)"
 
 build: build-uxpserv build-uxplocal
 

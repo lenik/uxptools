@@ -1,3 +1,35 @@
+uxptools (1.1.4) UNRELEASED; urgency=medium
+
+  * web theme: stop :root from overriding light [data-theme] tokens;
+    hover-preview themes in the switcher.
+  * web Monitor: stream uxplocal cards as each /api/mon/:name finishes
+    (not wait for mon --all).
+  * web TierDots: pointer + non-selectable node icons; RMB Remove system
+    proxy.
+  * web Tools: fix tier-check layout (CSS clash with menu mark
+    width:1em).
+  * web backend: never SPA-fallback /api/* as HTML (settings JSON).
+  * web LocalDetail: stream tier icons/channel rows as uxpmon --stream
+    scans each tier.
+  * web LocalDetail: hide Install/Remove service when Docker container
+    present (MODE=docker or docker ps).
+  * Windows: install unpacked uxp-web/ (not portable exe) for faster
+    start; Start Menu uxptools/uxp-web shortcut.
+  * web TierDots RMB: Open + Set as default only (no system proxy /
+    :port); Open goes to /local/:name/channel/:id.
+  * web: channel page with status, tech, start/stop, filtered probe.
+  * setup.wxs: wixl-friendly nested Directory/Component + Property CA.
+  * Move Windows packaging/helpers from template/uxplocal/win32 into
+    port/win32 (setup.msi, packages/, supervisor, svcwrap).
+  * Scaffold port/{android,ios,macos} → runtime/{android,ios,macos}.
+  * Native apps: WebView SPA hosts (app/android, app/ios) + libxray
+    (port/xray-core); Xray-only mobile core; docs/native-apps.md +
+    api-native-v1.md.
+  * port/linux: xray CLI + libxray + geo + split-*; populate
+    port/{android,ios,macos} with xray/geo/split-data(+jni/bridge).
+
+ -- Lenik (谢继雷) <lenik@bodz.net>  Wed, 02 Dec 2026 23:25:00 +0800
+
 uxptools (1.1.3) unstable; urgency=medium
 
   * proxy-router health: require CONNECT + HTTP GET (captive.apple.com)

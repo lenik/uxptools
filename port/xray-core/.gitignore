@@ -1,0 +1,5 @@
+.dist/
+work/
+mobile/libxray.h
+*.so
+*.a
