@@ -36,23 +36,29 @@ export default function TierDots({
   router,
   systemProxyPort,
   defaultNodePort,
+  grow,
   onOpen,
-  onToggleSystemProxy,
   onSetDefault,
 }: {
   channels: Channel[];
   router?: { port?: number; listening?: boolean; summary?: string } | null;
-  /** Current OS system-proxy SOCKS port (if set). */
+  /** Current OS system-proxy SOCKS port (if set) — pad highlight only. */
   systemProxyPort?: number | null;
   /** Port of the Settings default node (if set). */
   defaultNodePort?: number | null;
+  /**
+   * Progressive scan: only show tier pads present in `channels`, and only show
+   * the router pad once `router` is set. Monitor cards keep the full 1..10 grid.
+   */
+  grow?: boolean;
   onOpen?: (target: TierMenuTarget) => void;
-  onToggleSystemProxy?: (target: TierMenuTarget, nextEnabled: boolean) => void;
   onSetDefault?: (target: TierMenuTarget) => void;
 }) {
   const { t } = useLocale();
   const byTier = new Map(channels.map((c) => [c.tier, c]));
-  const items = Array.from({ length: 10 }, (_, i) => i + 1);
+  const items = grow
+    ? [...byTier.keys()].sort((a, b) => a - b)
+    : Array.from({ length: 10 }, (_, i) => i + 1);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -79,11 +85,6 @@ export default function TierDots({
     setMenu({ x: e.clientX, y: e.clientY, target });
   }
 
-  function proxyChecked(tgt: TierMenuTarget): boolean {
-    if (systemProxyPort == null) return false;
-    return !!tgt.port && tgt.port === systemProxyPort;
-  }
-
   function defaultChecked(tgt: TierMenuTarget): boolean {
     if (defaultNodePort == null) return false;
     return !!tgt.port && tgt.port === defaultNodePort;
@@ -92,32 +93,36 @@ export default function TierDots({
   const isRouterDefault =
     defaultNodePort != null && router?.port === defaultNodePort;
 
+  const showRouter = !grow || router != null;
+
   return (
     <div className="tier-dots" role="list" aria-label="Proxy tiers">
-      <span
-        role="listitem"
-        className={`tier-dot router ${router?.listening ? "up" : "down"}${
-          isRouterDefault ? " default-node" : ""
-        }`}
-        style={
-          router?.listening
-            ? { background: ROUTER_COLOR, borderColor: ROUTER_COLOR }
-            : undefined
-        }
-        title={
-          (router?.summary || (router?.port ? `Router :${router.port}` : "Router")) +
-          (isRouterDefault ? t("tier.title.default") : "")
-        }
-        onContextMenu={(e) =>
-          openMenu(e, {
-            kind: "router",
-            port: router?.port,
-            listening: router?.listening,
-          })
-        }
-      >
-        R
-      </span>
+      {showRouter && (
+        <span
+          role="listitem"
+          className={`tier-dot router ${router?.listening ? "up" : "down"}${
+            isRouterDefault ? " default-node" : ""
+          }`}
+          style={
+            router?.listening
+              ? { background: ROUTER_COLOR, borderColor: ROUTER_COLOR }
+              : undefined
+          }
+          title={
+            (router?.summary || (router?.port ? `Router :${router.port}` : "Router")) +
+            (isRouterDefault ? t("tier.title.default") : "")
+          }
+          onContextMenu={(e) =>
+            openMenu(e, {
+              kind: "router",
+              port: router?.port,
+              listening: router?.listening,
+            })
+          }
+        >
+          R
+        </span>
+      )}
       {items.map((tier) => {
         const ch = byTier.get(tier);
         const up = !!ch?.listening;
@@ -179,32 +184,8 @@ export default function TierDots({
               setMenu(null);
             }}
           >
-            <span className="tier-check">{defaultChecked(menu.target) ? "✓" : ""}</span>
+            {defaultChecked(menu.target) ? "[✓] " : "[ ] "}
             {t("tier.menu.setDefault")}
-            {menu.target.port ? (
-              <span className="muted mono" style={{ marginLeft: 8 }}>
-                :{menu.target.port}
-              </span>
-            ) : null}
-          </button>
-          <button
-            type="button"
-            className="tier-context-item"
-            role="menuitem"
-            disabled={!menu.target.port || !onToggleSystemProxy}
-            onClick={() => {
-              const next = !proxyChecked(menu.target);
-              onToggleSystemProxy?.(menu.target, next);
-              setMenu(null);
-            }}
-          >
-            <span className="tier-check">{proxyChecked(menu.target) ? "✓" : ""}</span>
-            {t("tier.menu.systemProxy")}
-            {menu.target.port ? (
-              <span className="muted mono" style={{ marginLeft: 8 }}>
-                :{menu.target.port}
-              </span>
-            ) : null}
           </button>
         </div>
       )}

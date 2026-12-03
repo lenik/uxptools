@@ -59,6 +59,7 @@ export function adaptLocalReport(raw) {
     serviceParsed,
     os_service: raw.os_service || null,
     osService: raw.os_service || null,
+    container: raw.container || null,
     controls: raw.controls || [
       "up",
       "down",
@@ -66,8 +67,6 @@ export function adaptLocalReport(raw) {
       "probe",
       "logs",
       "status",
-      "install",
-      "remove",
     ],
   };
 }

@@ -4,7 +4,7 @@ Web console for **monitor** (uxplocal) and **diagnose** (uxpserv).
 
 - **web** (Vite/React): port **4499** (dev)
 - **backend** (Express API): port **2499**
-- **Electron portable**: `uxp-web.exe` → `C:\Program Files\uxptools\` (after setup.msi / `deploy web`)
+- **Electron (Windows)**: unpacked `uxp-web/` → `C:\Program Files\uxptools\uxp-web\` (after setup.msi / `deploy web`)
 
 Consumes structured JSON from `uxp.report` / `uxpmon --json` / `uxpdiag --json`.
 
@@ -22,18 +22,20 @@ pnpm dev
 
 ```bash
 pnpm build
-UXP_REPO=/path/to/uxpsetup pnpm start   # serves dist + API on :2499
+UXP_REPO=/path/to/uxptools pnpm start   # serves dist + API on :2499
 ```
 
-## Electron portable (Windows)
+## Electron Windows (unpacked — fast start)
 
 ```bash
-pnpm dist:win                            # web/release/uxp-web.exe
+pnpm dist:win                            # web/release/win-unpacked/
 ./bin/uxpinstall deploy web --host lenik-p73
-# → C:\Program Files\uxptools\uxp-web.exe
+# → C:\Program Files\uxptools\uxp-web\ + Start Menu\uxptools\uxp-web
 ```
 
-Or place `uxp-web.exe` next to `setup.msi` / `packages/` so install-payload copies it into Program Files.
+Or place `win-unpacked/` (or rename to `uxp-web/`) next to `port/win32/setup.msi` /
+`packages/` so install-payload copies it into Program Files.
+(`pnpm dist:portable` still builds a single-file `.exe` if needed, but startup is slower.)
 
 Env (`Program Files\uxptools\.env`):
 

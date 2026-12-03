@@ -5,11 +5,15 @@ import { useTheme } from "../theme/ThemeContext";
 import { useEscape } from "../hooks/useEscape";
 
 export default function ThemeSwitcher() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, previewTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const groups = themesInDisplayOrder();
-  const close = useCallback(() => setOpen(false), []);
+
+  const close = useCallback(() => {
+    previewTheme(null);
+    setOpen(false);
+  }, [previewTheme]);
 
   useEscape(open, close);
 
@@ -30,12 +34,22 @@ export default function ThemeSwitcher() {
         aria-label="Theme"
         title="Theme"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() =>
+          setOpen((v) => {
+            if (v) previewTheme(null);
+            return !v;
+          })
+        }
       >
         <Palette size={16} aria-hidden />
       </button>
       {open && (
-        <div className="theme-popover dialog" role="dialog" aria-label="Select theme">
+        <div
+          className="theme-popover dialog"
+          role="dialog"
+          aria-label="Select theme"
+          onMouseLeave={() => previewTheme(null)}
+        >
           {groups.map((g) => (
             <div key={g.group} className="theme-group">
               <div className="theme-group-label">{g.label}</div>
@@ -45,6 +59,8 @@ export default function ThemeSwitcher() {
                     key={t.id}
                     type="button"
                     className={`theme-option ${theme === t.id ? "active" : ""}`}
+                    onMouseEnter={() => previewTheme(t.id)}
+                    onFocus={() => previewTheme(t.id)}
                     onClick={() => {
                       setTheme(t.id);
                       close();

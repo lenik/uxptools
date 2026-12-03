@@ -7,7 +7,7 @@ import sys
 
 from uxp import INSTANCE_ROOT_DEFAULT
 from uxp.core.instance import Role, resolve_instance
-from uxp.report import report_all_local, report_local
+from uxp.report import print_stream_report_local, report_all_local, report_local
 from uxp.util.ui_mode import choose_ui
 
 
@@ -19,6 +19,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tui", action="store_true")
     p.add_argument("--gui", action="store_true")
     p.add_argument("--json", action="store_true", help="print structured report JSON and exit")
+    p.add_argument(
+        "--stream",
+        action="store_true",
+        help="NDJSON progressive report (meta/channel/router/done) for one instance",
+    )
     p.add_argument("--all", action="store_true", help="report all local instances")
     p.add_argument("--no-probe", action="store_true", help="skip connect latency probe in JSON")
     p.add_argument("--up", action="store_true")
@@ -51,6 +56,13 @@ def main(argv: list[str] | None = None) -> int:
             return ops.down(inst)
         if args.restart:
             return ops.restart(inst)
+
+    if args.stream:
+        if not inst:
+            print("uxpmon --stream needs CODE or --dir", file=sys.stderr)
+            return 2
+        print_stream_report_local(inst, probe=not args.no_probe)
+        return 0
 
     if args.json:
         if not inst:

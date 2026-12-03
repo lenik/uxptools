@@ -1,7 +1,11 @@
 @import "./themes/themes.css";
 
-:root {
-  /* WorldMan web primaries (bridged aliases for existing class names) */
+/*
+ * Fallback palette only when no data-theme is set yet.
+ * Do not put color tokens on bare :root — that equals [data-theme] specificity
+ * and would override light themes (dark themes still won via .dark compound).
+ */
+:root:not([data-theme]) {
   --background: hsl(340, 45%, 97%);
   --foreground: hsl(330, 30%, 18%);
   --primary: hsl(330, 70%, 62%);
@@ -16,7 +20,9 @@
   --destructive: hsl(347, 55%, 48%);
   --success: hsl(143, 35%, 36%);
   --warning: hsl(38, 80%, 40%);
+}
 
+:root {
   /* App aliases → worldman tokens */
   --bg: var(--background);
   --bg-elev: var(--card);

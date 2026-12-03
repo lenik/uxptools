@@ -161,7 +161,6 @@ const EN = {
 
   "tier.menu.open": "Open",
   "tier.menu.setDefault": "Set as default",
-  "tier.menu.systemProxy": "System Proxy",
   "tier.title.default": " · default",
   "tier.title.systemProxy": " · system proxy",
   "tier.title.rightClick": " (right-click)",
@@ -215,7 +214,6 @@ const ZH_CN: Dict = {
   "settings.applyFailed": "应用失败",
   "tier.menu.open": "打开",
   "tier.menu.setDefault": "设为默认",
-  "tier.menu.systemProxy": "系统代理",
   "tier.title.default": " · 默认",
   "tier.title.systemProxy": " · 系统代理",
   "tier.title.rightClick": "（右键）",

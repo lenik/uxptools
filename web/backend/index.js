@@ -325,12 +325,79 @@ app.get("/api/mon", async (_req, res) => {
 app.get("/api/mon/:code", async (req, res) => {
   // Default: skip latency probe (was hanging UI "Loading report…" for ~25s).
   // Pass ?probe=1 for on-demand connect latency.
-  const args = [req.params.code, "--json", "--root", INSTANCE_ROOT];
-  if (req.query.probe === "1") {
-    /* probe enabled */
-  } else {
-    args.splice(1, 0, "--no-probe");
+  // Pass ?stream=1 for progressive SSE (meta → channel×N → router → done).
+  const wantStream = req.query.stream === "1";
+  const wantProbe = req.query.probe === "1";
+
+  if (wantStream) {
+    const args = [req.params.code, "--stream", "--root", INSTANCE_ROOT];
+    if (!wantProbe) args.splice(1, 0, "--no-probe");
+    const env = {
+      ...process.env,
+      PYTHONPATH: ROOT,
+      UXP_REPO: ROOT,
+      PYTHONUNBUFFERED: "1",
+    };
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    });
+    const send = (event, data) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const child = spawn(PY, ["-m", "uxp.cli_mon", ...args], {
+      env,
+      cwd: ROOT,
+      windowsHide: true,
+    });
+    let buf = "";
+    const onChunk = (d) => {
+      buf += d.toString();
+      const parts = buf.split(/\r?\n/);
+      buf = parts.pop() || "";
+      for (const line of parts) {
+        if (!line.trim()) continue;
+        try {
+          const ev = JSON.parse(line);
+          const name = ev.event || "message";
+          if (name === "meta") send("meta", adaptLocalReport(ev));
+          else if (name === "channel") {
+            send("channel", {
+              channel: adaptLocalReport({ channels: [ev.channel] }).channels[0],
+              health: ev.health,
+            });
+          } else if (name === "router") send("router", { router: ev.router });
+          else if (name === "done") send("done", adaptLocalReport(ev.report || {}));
+          else send(name, ev);
+        } catch {
+          send("line", { channel: "stdout", text: line });
+        }
+      }
+    };
+    child.stdout?.on("data", onChunk);
+    child.stderr?.on("data", (d) => send("line", { channel: "stderr", text: d.toString() }));
+    child.on("error", (e) => {
+      send("done", { ok: false, error: e.message || String(e) });
+      res.end();
+    });
+    child.on("close", (code) => {
+      if (buf.trim()) onChunk("\n");
+      if (code && code !== 0) send("error", { code, error: "uxpmon --stream failed" });
+      res.end();
+    });
+    req.on("close", () => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        /* ignore */
+      }
+    });
+    return;
   }
+
+  const args = [req.params.code, "--json", "--root", INSTANCE_ROOT];
+  if (!wantProbe) args.splice(1, 0, "--no-probe");
   const r = await uxpRun("uxpmon", args);
   try {
     res.json(adaptLocalReport(JSON.parse(r.out || "{}")));
@@ -901,6 +968,10 @@ const dist = process.env.UXP_WEB_DIST
   : path.join(__dirname, "../dist");
 if (fs.existsSync(dist)) {
   app.use(express.static(dist));
+  // Never serve the SPA shell for missing API routes (avoids "HTML instead of JSON").
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API route not found" });
+  });
   app.get("*", (_req, res) => res.sendFile(path.join(dist, "index.html")));
 } else {
   console.warn(`uxp backend: dist not found at ${dist}`);

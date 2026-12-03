@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   api,
   type LocalStatus,
@@ -45,6 +45,7 @@ function parseSocksPort(server?: string | null): number | null {
 
 export default function LocalDetailPage() {
   const { name: rawName } = useParams();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const name = decodeURIComponent(rawName || "");
   const code = name.replace(/^uxplocal\./, "");
@@ -173,16 +174,68 @@ export default function LocalDetailPage() {
     }
   }
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     if (!code) return;
     try {
-      const d = await api.mon(code);
-      setData(d);
+      await api.monStream(
+        code,
+        {
+          onMeta: (d) => {
+            setData((prev) => {
+              const soft = prev?.name === d.name;
+              return {
+                ...d,
+                // Soft refresh: keep prior pads/rows until replacements stream in.
+                channels: soft ? prev.channels || [] : [],
+                router: soft ? prev.router : d.router,
+              };
+            });
+          },
+          onChannel: ({ channel, health }) => {
+            setData((prev) => {
+              if (!prev) {
+                return {
+                  name,
+                  path: "",
+                  mode: "",
+                  channels: [channel],
+                  health: health || {
+                    ok: !!channel.listening,
+                    complete: false,
+                    headline: "Scanning…",
+                  },
+                };
+              }
+              const rest = (prev.channels || []).filter((c) => c.tier !== channel.tier);
+              const channels = [...rest, channel].sort((a, b) => a.tier - b.tier);
+              return {
+                ...prev,
+                channels,
+                health: health
+                  ? {
+                      ...prev.health,
+                      ...health,
+                      ok: health.ok ?? prev.health?.ok ?? false,
+                      headline: health.headline || prev.health?.headline || "",
+                    }
+                  : prev.health,
+              };
+            });
+          },
+          onRouter: ({ router }) => {
+            setData((prev) => (prev ? { ...prev, router: router || undefined } : prev));
+          },
+          onDone: (d) => setData(d),
+          onError: (e) => setNotice((prev) => prev ?? { kind: "err", text: e }),
+        },
+        { signal },
+      );
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       // Keep sticky op notices; only surface load failure if nothing else shown.
       setNotice((prev) => prev ?? { kind: "err", text: String(e) });
     }
-  }, [code]);
+  }, [code, name]);
 
   useEffect(() => {
     setData(null);
@@ -191,11 +244,13 @@ export default function LocalDetailPage() {
     setNotice(null);
     let cancelled = false;
     let inFlight = false;
+    let abort: AbortController | null = null;
     const tick = async () => {
       if (cancelled || inFlight) return;
       inFlight = true;
+      abort = new AbortController();
       try {
-        await refresh();
+        await refresh(abort.signal);
       } finally {
         inFlight = false;
       }
@@ -205,6 +260,7 @@ export default function LocalDetailPage() {
     return () => {
       cancelled = true;
       clearInterval(t);
+      abort?.abort();
     };
   }, [refresh]);
 
@@ -273,6 +329,11 @@ export default function LocalDetailPage() {
   const complete = !!data?.health?.complete;
   const osService: OsServiceState | null | undefined = data?.os_service || data?.osService;
   const osState = (osService?.state || "not_installed").toLowerCase();
+  const container = data?.container;
+  const isContainer =
+    (data?.mode || "").toLowerCase() === "docker" || !!container?.present;
+  // OS service install/remove only when not living as a Docker container.
+  const showServiceOps = !isContainer;
 
   function osBadgeState(s: string): "up" | "down" | "warn" {
     if (s === "running") return "up";
@@ -351,65 +412,9 @@ export default function LocalDetailPage() {
     }
   }
 
-  async function onTierOpen(target: TierMenuTarget) {
-    if (target.kind === "router") {
-      showOk(`Router :${target.port ?? "?"} · ${target.listening ? "up" : "down"}`);
-      return;
-    }
-    const ch = data?.channels?.find((c) => c.tier === target.tier);
-    const lines = [
-      `Tier ${target.tier}${ch?.label ? ` · ${ch.label}` : ""}`,
-      ch?.tech ? `tech: ${ch.tech}` : null,
-      `port: ${ch?.port ?? target.port ?? "—"}`,
-      `state: ${ch?.listening || target.listening ? "up" : "down"}`,
-      ch?.summary || null,
-      ch?.process ? `process: ${ch.process} pid=${ch.pid ?? "?"}` : null,
-    ].filter(Boolean);
-    showOk(lines.join("\n"));
-    setParams(
-      (prev) => {
-        const n = new URLSearchParams(prev);
-        n.set("tier", String(target.tier));
-        return n;
-      },
-      { replace: true },
-    );
-    channelsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  async function onToggleSystemProxy(target: TierMenuTarget, nextEnabled: boolean) {
-    if (!target.port) {
-      showErr("No local port for this tier");
-      return;
-    }
-    setBusy(true);
-    try {
-      // Router speaks HTTP CONNECT — use host:port so Windows Settings shows 127.0.0.1:PORT.
-      // Raw tier ports are SOCKS-only — keep socks= for WinINET.
-      const kind = target.kind === "router" ? "http" : "socks";
-      const r = await api.setSysProxy({
-        enable: nextEnabled,
-        socks_port: nextEnabled ? target.port : null,
-        socks_host: "127.0.0.1",
-        kind,
-      });
-      if (!r.ok) {
-        showErr(r.error || "system proxy failed");
-        return;
-      }
-      setSysProxyPort(nextEnabled ? target.port : null);
-      showOk(
-        nextEnabled
-          ? kind === "http"
-            ? `System proxy → 127.0.0.1:${target.port}`
-            : `System proxy → socks=127.0.0.1:${target.port}`
-          : "System proxy cleared",
-      );
-    } catch (e) {
-      showErr(String(e));
-    } finally {
-      setBusy(false);
-    }
+  function onTierOpen(target: TierMenuTarget) {
+    const id = target.kind === "router" ? "router" : String(target.tier);
+    navigate(`/local/${encodeURIComponent(name)}/channel/${id}`);
   }
 
   async function onSetDefault(target: TierMenuTarget) {
@@ -513,8 +518,8 @@ export default function LocalDetailPage() {
                   router={data.router}
                   systemProxyPort={sysProxyPort}
                   defaultNodePort={defaultNodePort}
-                  onOpen={(t) => void onTierOpen(t)}
-                  onToggleSystemProxy={(t, en) => void onToggleSystemProxy(t, en)}
+                  grow
+                  onOpen={(t) => onTierOpen(t)}
                   onSetDefault={(t) => void onSetDefault(t)}
                 />
               </div>
@@ -561,20 +566,25 @@ export default function LocalDetailPage() {
                   icon: Activity,
                   onClick: () => void life("status"),
                 },
-                {
-                  id: "install",
-                  label: osState === "not_installed" ? "Install service" : "Reinstall service",
-                  icon: HardDriveDownload,
-                  onClick: () => void serviceOp("install"),
-                },
-                {
-                  id: "remove",
-                  label: "Remove service",
-                  danger: true,
-                  disabled: osState === "not_installed",
-                  icon: Trash2,
-                  onClick: () => void serviceOp("remove"),
-                },
+                ...(showServiceOps
+                  ? [
+                      {
+                        id: "install",
+                        label:
+                          osState === "not_installed" ? "Install service" : "Reinstall service",
+                        icon: HardDriveDownload,
+                        onClick: () => void serviceOp("install"),
+                      },
+                      {
+                        id: "remove",
+                        label: "Remove service",
+                        danger: true as const,
+                        disabled: osState === "not_installed",
+                        icon: Trash2,
+                        onClick: () => void serviceOp("remove"),
+                      },
+                    ]
+                  : []),
               ]}
             />
           </div>
@@ -601,27 +611,50 @@ export default function LocalDetailPage() {
                   {data.health?.channelsTotal ?? data.health?.channels_total} up
                 </dd>
               </div>
-              <div>
-                <dt>OS service</dt>
-                <dd>
-                  <StatusBadge state={osBadgeState(osState)}>{osLabel(osState)}</StatusBadge>
-                  {osService?.name ? (
-                    <span className="mono" style={{ marginLeft: 8, fontSize: 12 }}>
-                      {osService.name}
-                    </span>
-                  ) : null}
-                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-                    {data.mode === "win32"
-                      ? "Windows Services (services.msc) — 10 tiers + router"
-                      : "systemd system units — 10 tiers + router"}
-                  </div>
-                  {osService?.detail ? (
-                    <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>
-                      {osService.detail}
+              {isContainer ? (
+                <div>
+                  <dt>Runtime</dt>
+                  <dd>
+                    <StatusBadge state={container?.running ? "up" : "down"}>
+                      {container?.running
+                        ? "container up"
+                        : container?.present
+                          ? "container stopped"
+                          : "docker"}
+                    </StatusBadge>
+                    {container?.name ? (
+                      <span className="mono" style={{ marginLeft: 8, fontSize: 12 }}>
+                        {container.name}
+                      </span>
+                    ) : null}
+                    <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                      Docker compose — use Up / Down (no OS service install)
                     </div>
-                  ) : null}
-                </dd>
-              </div>
+                  </dd>
+                </div>
+              ) : (
+                <div>
+                  <dt>OS service</dt>
+                  <dd>
+                    <StatusBadge state={osBadgeState(osState)}>{osLabel(osState)}</StatusBadge>
+                    {osService?.name ? (
+                      <span className="mono" style={{ marginLeft: 8, fontSize: 12 }}>
+                        {osService.name}
+                      </span>
+                    ) : null}
+                    <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                      {data.mode === "win32"
+                        ? "Windows Services (services.msc) — 10 tiers + router"
+                        : "systemd system units — 10 tiers + router"}
+                    </div>
+                    {osService?.detail ? (
+                      <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>
+                        {osService.detail}
+                      </div>
+                    ) : null}
+                  </dd>
+                </div>
+              )}
             </dl>
           </section>
 
@@ -631,12 +664,22 @@ export default function LocalDetailPage() {
               channels={data.channels || []}
               busy={busy}
               highlightTier={focusTier ? Number(focusTier) : undefined}
+              instanceName={name}
               onToggle={(tier, nextUp) => void toggleChannel({ tier }, nextUp)}
             />
           </section>
 
           <section className="section">
-            <h2>Smart router</h2>
+            <h2>
+              Smart router{" "}
+              <Link
+                className="muted"
+                style={{ fontSize: 13, fontWeight: 400 }}
+                to={`/local/${encodeURIComponent(name)}/channel/router`}
+              >
+                open
+              </Link>
+            </h2>
             {data.router ? (
               <dl className="kv">
                 <div>

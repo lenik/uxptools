@@ -4,24 +4,45 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { DEFAULT_THEME, THEME_STORAGE_KEY, themeCatalog } from "./catalog";
+import { DEFAULT_THEME, THEME_STORAGE_KEY, themeCatalog, type ThemeEntry } from "./catalog";
 
 type ThemeCtx = {
   theme: string;
   setTheme: (id: string) => void;
+  /** Temporarily paint a theme (hover). Pass null to restore the committed theme. */
+  previewTheme: (id: string | null) => void;
 };
 
-const Ctx = createContext<ThemeCtx>({ theme: DEFAULT_THEME, setTheme: () => {} });
+const Ctx = createContext<ThemeCtx>({
+  theme: DEFAULT_THEME,
+  setTheme: () => {},
+  previewTheme: () => {},
+});
 
-function applyTheme(id: string) {
+function findTheme(id: string): ThemeEntry | undefined {
+  const flat = themeCatalog.themes?.find((t) => t.id === id);
+  if (flat) return flat;
+  for (const list of Object.values(themeCatalog.groups || {})) {
+    const hit = list.find((t) => t.id === id);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+function isDarkTheme(id: string, entry?: ThemeEntry): boolean {
+  if (entry?.type === "dark") return true;
+  if (entry?.type === "light") return false;
+  return id.startsWith("dark-") || id === "ms-dos" || id === "matrix-ii";
+}
+
+export function applyTheme(id: string) {
   const root = document.documentElement;
   root.setAttribute("data-theme", id);
-  const entry = themeCatalog.themes?.find((t) => t.id === id);
-  const isDark = entry?.type === "dark" || id.startsWith("dark-") || id === "ms-dos" || id === "matrix-ii";
-  root.classList.toggle("dark", !!isDark);
+  root.classList.toggle("dark", isDarkTheme(id, findTheme(id)));
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -32,9 +53,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return DEFAULT_THEME;
     }
   });
+  const themeRef = useRef(theme);
+  const previewRef = useRef<string | null>(null);
 
   useEffect(() => {
-    applyTheme(theme);
+    themeRef.current = theme;
+    if (previewRef.current == null) applyTheme(theme);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
@@ -42,8 +66,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [theme]);
 
-  const setTheme = useCallback((id: string) => setThemeState(id), []);
-  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
+  const setTheme = useCallback((id: string) => {
+    previewRef.current = null;
+    setThemeState(id);
+    applyTheme(id);
+  }, []);
+
+  const previewTheme = useCallback((id: string | null) => {
+    previewRef.current = id;
+    applyTheme(id ?? themeRef.current);
+  }, []);
+
+  const value = useMemo(
+    () => ({ theme, setTheme, previewTheme }),
+    [theme, setTheme, previewTheme],
+  );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

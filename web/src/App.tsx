@@ -7,6 +7,7 @@ import LocaleSwitcher from "./components/LocaleSwitcher";
 import ThemeSwitcher from "./components/ThemeSwitcher";
 import { useLocale } from "./i18n/LocaleContext";
 import AboutPage from "./pages/About";
+import ChannelPage from "./pages/Channel";
 import DiagnosePage from "./pages/Diagnose";
 import LocalDetailPage from "./pages/LocalDetail";
 import MonitorPage from "./pages/Monitor";
@@ -171,6 +172,7 @@ export default function App() {
             <Route path="/tools" element={<ToolsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/local/:name" element={<LocalDetailPage />} />
+            <Route path="/local/:name/channel/:tierOrRouter" element={<ChannelPage />} />
             <Route path="/diag" element={<DiagnosePage />} />
             <Route path="/diag/:host" element={<DiagnosePage />} />
             <Route path="/about" element={<AboutPage />} />

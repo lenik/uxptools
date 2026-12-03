@@ -14,8 +14,9 @@
     "preview": "vite preview --port 4499",
     "start": "NODE_ENV=production node backend/index.js",
     "electron": "electron .",
-    "dist:win": "pnpm build && electron-builder --win portable --x64",
-    "dist:dir": "pnpm build && electron-builder --dir"
+    "dist:win": "pnpm build && electron-builder --win dir --x64",
+    "dist:dir": "pnpm build && electron-builder --dir",
+    "dist:portable": "pnpm build && electron-builder --win portable --x64"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -59,13 +60,12 @@
       "signAndEditExecutable": false,
       "target": [
         {
-          "target": "portable",
+          "target": "dir",
           "arch": [
             "x64"
           ]
         }
-      ],
-      "artifactName": "uxp-web.exe"
+      ]
     },
     "portable": {
       "artifactName": "uxp-web.exe"

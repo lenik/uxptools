@@ -7,9 +7,9 @@ import {
   RotateCcw,
   Radar,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, type LocalStatus } from "../api/client";
+import { api, type LocalStatus, type LocalSummary } from "../api/client";
 import SortableTable, { type Column } from "../components/SortableTable";
 import StatusBadge from "../components/StatusBadge";
 import TierDots, { type TierMenuTarget } from "../components/TierDots";
@@ -26,14 +26,39 @@ function parseSocksPort(server?: string | null): number | null {
   return m ? Number(m[1]) : null;
 }
 
+function stubFromSummary(s: LocalSummary): LocalStatus {
+  return {
+    name: s.name,
+    path: "",
+    mode: "",
+    remote: s.remote || undefined,
+    remote_ip: s.ip ?? null,
+    target: s.target ?? s.remote ?? null,
+    port_base: s.port_base || undefined,
+    channels: [],
+    health: {
+      ok: false,
+      complete: false,
+      headline: "Loading…",
+    },
+  };
+}
+
+function orderByNames(rows: LocalStatus[], names: string[]): LocalStatus[] {
+  const by = new Map(rows.map((r) => [r.name, r]));
+  return names.map((n) => by.get(n)).filter(Boolean) as LocalStatus[];
+}
+
 export default function MonitorPage() {
   const { t } = useLocale();
   const [rows, setRows] = useState<LocalStatus[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [sysProxyPort, setSysProxyPort] = useState<number | null>(null);
   const [defaultNodePort, setDefaultNodePort] = useState<number | null>(null);
+  const namesRef = useRef<string[]>([]);
   const [view, setView] = useState<ViewMode>(() => {
     try {
       return (localStorage.getItem(VIEW_KEY) as ViewMode) || "cards";
@@ -45,13 +70,56 @@ export default function MonitorPage() {
 
   const refresh = useCallback(async () => {
     setErr(null);
+    setRefreshing(true);
     try {
-      const data = await api.monAll();
-      setRows(Array.isArray(data) ? data : []);
+      const inst = await api.instances();
+      const summaries = Array.isArray(inst.local) ? inst.local : [];
+      const names = summaries.map((s) => s.name);
+      namesRef.current = names;
+
+      setRows((prev) => {
+        const by = new Map(prev.map((r) => [r.name, r]));
+        return names.map((n) => {
+          const existing = by.get(n);
+          if (existing) return existing;
+          const sum = summaries.find((s) => s.name === n);
+          return sum ? stubFromSummary(sum) : stubFromSummary({ name: n });
+        });
+      });
+      setLoading(false);
+
+      await Promise.all(
+        names.map(async (name) => {
+          try {
+            const data = await api.mon(name);
+            setRows((prev) => {
+              const next = prev.filter((r) => r.name !== name).concat(data);
+              return orderByNames(next, namesRef.current);
+            });
+          } catch (e) {
+            setRows((prev) => {
+              const next = prev.map((r) =>
+                r.name === name
+                  ? {
+                      ...r,
+                      health: {
+                        ok: false,
+                        complete: false,
+                        headline: String(e),
+                      },
+                    }
+                  : r,
+              );
+              return orderByNames(next, namesRef.current);
+            });
+          }
+        }),
+      );
     } catch (e) {
       setErr(String(e));
-    } finally {
       setLoading(false);
+    } finally {
+      setRefreshing(false);
     }
   }, []);
 
@@ -87,36 +155,8 @@ export default function MonitorPage() {
   }, [refresh]);
 
   function openTier(name: string, target: TierMenuTarget) {
-    if (target.kind === "tier") {
-      navigate(`/local/${encodeURIComponent(name)}?tier=${target.tier}`);
-    } else {
-      navigate(`/local/${encodeURIComponent(name)}`);
-    }
-  }
-
-  async function toggleProxy(_name: string, target: TierMenuTarget, next: boolean) {
-    if (!target.port) {
-      setErr("No local port for this tier");
-      return;
-    }
-    setBusy(true);
-    try {
-      const r = await api.setSysProxy({
-        enable: next,
-        socks_port: next ? target.port : null,
-        socks_host: "127.0.0.1",
-        kind: target.kind === "router" ? "http" : "socks",
-      });
-      if (!r.ok) {
-        setErr(r.error || "system proxy failed");
-        return;
-      }
-      setSysProxyPort(next ? target.port : null);
-    } catch (e) {
-      setErr(String(e));
-    } finally {
-      setBusy(false);
-    }
+    const id = target.kind === "router" ? "router" : String(target.tier);
+    navigate(`/local/${encodeURIComponent(name)}/channel/${id}`);
   }
 
   async function setDefault(name: string, target: TierMenuTarget) {
@@ -256,8 +296,8 @@ export default function MonitorPage() {
         </div>
         <div className="toolbar">
           <ViewToggle value={view} onChange={changeView} />
-          <button className="btn" onClick={() => void refresh()} disabled={busy}>
-            <RefreshCw size={14} aria-hidden />
+          <button className="btn" onClick={() => void refresh()} disabled={busy || refreshing}>
+            <RefreshCw size={14} aria-hidden className={refreshing ? "spin" : undefined} />
             {t("common.refreshAll")}
           </button>
         </div>
@@ -315,9 +355,8 @@ export default function MonitorPage() {
                     router={r.router}
                     systemProxyPort={sysProxyPort}
                     defaultNodePort={defaultNodePort}
-                    onOpen={(t) => openTier(r.name, t)}
-                    onToggleSystemProxy={(t, en) => void toggleProxy(r.name, t, en)}
-                    onSetDefault={(t) => void setDefault(r.name, t)}
+                    onOpen={(tgt) => openTier(r.name, tgt)}
+                    onSetDefault={(tgt) => void setDefault(r.name, tgt)}
                   />
                 </div>
                 <div className="card-actions" onClick={(e) => e.preventDefault()}>

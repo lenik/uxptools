@@ -63,6 +63,14 @@ export type LocalStatus = {
   service_text?: string;
   os_service?: OsServiceState | null;
   osService?: OsServiceState | null;
+  /** Docker container for this instance (when present in docker ps/inspect). */
+  container?: {
+    name?: string | null;
+    present?: boolean;
+    running?: boolean;
+    status?: string | null;
+    detail?: string;
+  } | null;
   health?: {
     channelsUp?: number;
     channelsTotal?: number;
@@ -449,6 +457,64 @@ export const api = {
   mon: (code: string, opts?: { probe?: boolean }) => {
     const q = opts?.probe ? "?probe=1" : "";
     return get<LocalStatus>(`/api/mon/${encodeURIComponent(code)}${q}`, { timeoutMs: 30_000 });
+  },
+  /** Progressive LocalDetail load: meta → channel×N → router → done. */
+  monStream: async (
+    code: string,
+    handlers: {
+      onMeta?: (d: LocalStatus) => void;
+      onChannel?: (d: { channel: Channel; health?: LocalStatus["health"] }) => void;
+      onRouter?: (d: { router: LocalStatus["router"] }) => void;
+      onDone?: (d: LocalStatus) => void;
+      onError?: (e: string) => void;
+    },
+    opts?: { probe?: boolean; signal?: AbortSignal },
+  ) => {
+    const q = new URLSearchParams({ stream: "1" });
+    if (opts?.probe) q.set("probe", "1");
+    const r = await fetch(apiUrl(`/api/mon/${encodeURIComponent(code)}?${q}`), {
+      signal: opts?.signal,
+    });
+    if (!r.ok || !r.body) {
+      const text = await r.text();
+      throw new Error(text.slice(0, 400) || `HTTP ${r.status}`);
+    }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const chunks = buf.split("\n\n");
+      buf = chunks.pop() || "";
+      for (const chunk of chunks) {
+        const lines = chunk.split("\n");
+        let event = "message";
+        const dataLines: string[] = [];
+        for (const line of lines) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+        }
+        if (!dataLines.length) continue;
+        let data: unknown;
+        try {
+          data = JSON.parse(dataLines.join("\n"));
+        } catch {
+          continue;
+        }
+        if (event === "meta") handlers.onMeta?.(data as LocalStatus);
+        else if (event === "channel")
+          handlers.onChannel?.(data as { channel: Channel; health?: LocalStatus["health"] });
+        else if (event === "router")
+          handlers.onRouter?.(data as { router: LocalStatus["router"] });
+        else if (event === "done") handlers.onDone?.(data as LocalStatus);
+        else if (event === "error")
+          handlers.onError?.(
+            String((data as { error?: string })?.error || "mon stream error"),
+          );
+      }
+    }
   },
   diag: (code: string, host?: string, user?: string) => {
     const q = new URLSearchParams();

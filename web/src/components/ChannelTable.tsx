@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { Channel } from "../api/client";
 import SortableTable, { type Column } from "./SortableTable";
 import StatusBadge from "./StatusBadge";
@@ -6,11 +7,14 @@ export default function ChannelTable({
   channels,
   busy,
   highlightTier,
+  instanceName,
   onToggle,
 }: {
   channels: Channel[];
   busy?: boolean;
   highlightTier?: number;
+  /** When set, tier cells link to `/local/:name/channel/:tier`. */
+  instanceName?: string;
   onToggle?: (tier: number, nextUp: boolean) => void;
 }) {
   const columns: Column<Channel>[] = [
@@ -18,9 +22,20 @@ export default function ChannelTable({
       id: "tier",
       header: "Tier",
       sortValue: (c) => c.tier,
-      cell: (c) => (
-        <span className={`mono${highlightTier === c.tier ? " tier-row-hl" : ""}`}>{c.tier}</span>
-      ),
+      cell: (c) => {
+        const cls = `mono${highlightTier === c.tier ? " tier-row-hl" : ""}`;
+        if (instanceName) {
+          return (
+            <Link
+              className={cls}
+              to={`/local/${encodeURIComponent(instanceName)}/channel/${c.tier}`}
+            >
+              {c.tier}
+            </Link>
+          );
+        }
+        return <span className={cls}>{c.tier}</span>;
+      },
     },
     { id: "label", header: "Protocol", sortValue: (c) => c.label || "", cell: (c) => c.label },
     {
