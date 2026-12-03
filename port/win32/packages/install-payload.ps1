@@ -1,12 +1,13 @@
-# Install flat packages/ (+ optional sibling win32/, uxp-web.exe) into Program Files\uxptools.
+# Install flat packages/ (+ optional sibling win32/, uxp-web/) into Program Files\uxptools.
 # Canonical install path — run by setup.msi / setup.exe (admin):
 #   powershell -File packages\install-payload.ps1 -InstallRoot 'C:\Program Files\uxptools'
 #
 # Layout written:
 #   {app}\runtime\win32\{bin,lib}
 #   {app}\win32\          shared supervisor / service scripts
-#   {app}\uxp-web.exe     Electron console (if present next to packages)
+#   {app}\uxp-web\        unpacked Electron console (fast start; not portable .exe)
 #   {app}\.env            defaults for uxp-web
+#   Start Menu\Programs\uxptools\uxp-web.lnk
 #   C:\Windows\System32\make.exe
 param(
   [string]$InstallRoot = 'C:\Program Files\uxptools',
@@ -101,16 +102,67 @@ if (-not $SkipSystem32Make) {
   Copy-Item -LiteralPath $makeSrc -Destination (Join-Path $makeKeep 'make.exe') -Force
 }
 
-# Electron console beside tools (not under home\instance\uxpsetup.1)
+# Electron console — prefer unpacked dir (win-unpacked / uxp-web/) for fast startup.
+# Portable single-file uxp-web.exe still accepted as fallback.
+$webDstDir = Join-Path $InstallRoot 'uxp-web'
+$webExe = $null
+$parentPkg = Split-Path $PackageRoot -Parent
 foreach ($webCand in @(
-    (Join-Path $PackageRoot 'uxp-web.exe'),
-    (Join-Path (Split-Path $PackageRoot -Parent) 'uxp-web.exe')
+    (Join-Path $PackageRoot 'uxp-web'),
+    (Join-Path $parentPkg 'uxp-web'),
+    (Join-Path $parentPkg 'web\release\win-unpacked'),
+    (Join-Path $PackageRoot 'win-unpacked')
   )) {
-  if (Test-Path -LiteralPath $webCand) {
-    $webDst = Join-Path $InstallRoot 'uxp-web.exe'
-    Write-Output "→ $webCand → $webDst"
-    Copy-Item -LiteralPath $webCand -Destination $webDst -Force
+  $candExe = Join-Path $webCand 'uxp-web.exe'
+  if (Test-Path -LiteralPath $candExe) {
+    Write-Output "→ $webCand → $webDstDir (unpacked)"
+    if (Test-Path -LiteralPath $webDstDir) {
+      Remove-Item -LiteralPath $webDstDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $webDstDir | Out-Null
+    Copy-Item -Path (Join-Path $webCand '*') -Destination $webDstDir -Recurse -Force
+    # Drop legacy single-file next to {app} if present
+    $legacy = Join-Path $InstallRoot 'uxp-web.exe'
+    if (Test-Path -LiteralPath $legacy) {
+      Remove-Item -LiteralPath $legacy -Force
+    }
+    $webExe = Join-Path $webDstDir 'uxp-web.exe'
     break
+  }
+}
+if (-not $webExe) {
+  foreach ($webCand in @(
+      (Join-Path $PackageRoot 'uxp-web.exe'),
+      (Join-Path $parentPkg 'uxp-web.exe')
+    )) {
+    if (Test-Path -LiteralPath $webCand) {
+      Write-Output "→ $webCand → $webDstDir\uxp-web.exe (legacy portable)"
+      New-Item -ItemType Directory -Force -Path $webDstDir | Out-Null
+      Copy-Item -LiteralPath $webCand -Destination (Join-Path $webDstDir 'uxp-web.exe') -Force
+      $webExe = Join-Path $webDstDir 'uxp-web.exe'
+      break
+    }
+  }
+}
+
+# Start Menu: Programs\uxptools\uxp-web
+if ($webExe -and (Test-Path -LiteralPath $webExe)) {
+  try {
+    $programs = [Environment]::GetFolderPath('CommonPrograms')
+    if (-not $programs) { $programs = [Environment]::GetFolderPath('Programs') }
+    $group = Join-Path $programs 'uxptools'
+    New-Item -ItemType Directory -Force -Path $group | Out-Null
+    $lnkPath = Join-Path $group 'uxp-web.lnk'
+    $wsh = New-Object -ComObject WScript.Shell
+    $sc = $wsh.CreateShortcut($lnkPath)
+    $sc.TargetPath = $webExe
+    $sc.WorkingDirectory = Split-Path $webExe -Parent
+    $sc.Description = 'uxptools web console'
+    $sc.IconLocation = "$webExe,0"
+    $sc.Save()
+    Write-Output "→ Start Menu $lnkPath"
+  } catch {
+    Write-Warning "Start Menu shortcut failed: $_"
   }
 }
 

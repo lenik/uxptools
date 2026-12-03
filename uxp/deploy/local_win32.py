@@ -152,7 +152,7 @@ def deploy_local_win32(
             print(cp.stdout or "PATH/UXP_RUNTIME updated")
 
     # Shared supervisor helpers always (lightweight; same as setup.msi {app}\win32)
-    win32_helpers = repo / "template" / "uxplocal" / "win32"
+    win32_helpers = repo / "port" / "win32"
     print(f"→ shared win32 helpers → {remote_uxp}/win32")
     _mkdirs(f"{remote_uxp}/win32", f"{remote_uxp}/install-scripts")
     with tempfile.TemporaryDirectory(prefix="uxp-win32-helpers-") as td:
@@ -244,12 +244,16 @@ def deploy_local_win32(
         print(cp.stdout or "")
         deployed.append(name)
 
-    # Electron console → Program Files\uxptools\uxp-web.exe
+    # Electron console → Program Files\uxptools\uxp-web\ (unpacked)
     try:
-        from uxp.deploy.web_win32 import deploy_web_win32, find_portable_exe
+        from uxp.deploy.web_win32 import (
+            deploy_web_win32,
+            find_portable_exe,
+            find_unpacked_dir,
+        )
 
-        if find_portable_exe(repo):
-            print("→ uxp-web.exe → Program Files\\uxptools")
+        if find_unpacked_dir(repo) or find_portable_exe(repo):
+            print("→ uxp-web/ → Program Files\\uxptools\\uxp-web")
             deploy_web_win32(
                 target,
                 remote_uxp=remote_uxp,

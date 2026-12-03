@@ -13,5 +13,5 @@ Sit **next to** `setup.msi` / `setup.exe`. Not packed into the installer.
 Shared scripts (`supervisor.ps1`, …) ship **inside** the MSI/EXE → `{autopf}\uxptools\win32\`.
 
 ```bash
-make -C template/uxplocal/win32 packages setup-msi
+make -C port/win32 packages setup-msi
 ```

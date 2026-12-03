@@ -4,15 +4,15 @@
 ; (setup.wxs); this Inno script produces setup.exe with the same post-install layout.
 ;
 ; Build:
-;   make -C template/uxplocal/win32 packages setup
+;   make -C port/win32 packages setup
 ; Distribute:
-;   setup.exe|setup.msi  +  packages/  +  win32/*.ps1  (+ optional uxp-web.exe)
+;   setup.exe|setup.msi  +  packages/  +  helpers (*.ps1)  (+ optional uxp-web/ unpacked dir)
 
 #ifndef MyAppName
   #define MyAppName "uxptools"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.3"
+  #define MyAppVersion "1.1.4"
 #endif
 
 [Setup]
@@ -50,7 +50,10 @@ Source: "down.ps1"; DestDir: "{app}\win32"; Flags: ignoreversion
 Source: "status.ps1"; DestDir: "{app}\win32"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\uxp-web"; Filename: "{app}\uxp-web.exe"; Flags: createonlyiffileexists
+; Prefer post-install shortcut from install-payload (after unpacked uxp-web/ is copied).
+; Keep these as fallbacks when the tree is already present (repair / reinstall).
+Name: "{group}\uxp-web"; Filename: "{app}\uxp-web\uxp-web.exe"; WorkingDir: "{app}\uxp-web"; Flags: createonlyiffileexists
+Name: "{group}\uxp-web (legacy)"; Filename: "{app}\uxp-web.exe"; Flags: createonlyiffileexists
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Run]

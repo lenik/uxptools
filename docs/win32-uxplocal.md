@@ -9,10 +9,13 @@
 On Windows, beside each other:
 
 ```text
-setup.msi          # or setup.exe (Inno)
-packages/          # flat: sslocal.exe, xray.exe, make.exe, proxy-router/, …
-uxp-web.exe        # optional Electron console
+port/win32/setup.msi   # or setup.exe (Inno) — build: make -C port/win32 setup-msi
+port/win32/packages/   # flat: sslocal.exe, xray.exe, make.exe, proxy-router/, …
+port/win32/uxp-web/    # optional unpacked Electron (from web/release/win-unpacked)
 ```
+
+Helpers (`supervisor.ps1`, service scripts) live in **`port/win32/`** and install to
+`{app}\win32\`.
 
 Run **`setup.msi`** (admin). It writes:
 
@@ -24,9 +27,10 @@ C:\Program Files\uxptools\
   win32\                 # shared supervisor / install-service (NOT per-instance)
   uxp\                   # (also refreshed by deploy)
   config\client.json     # default node + proxy/DNS modes (created on Apply)
-  uxp-web.exe
+  uxp-web\               # unpacked Electron (fast start; not portable .exe)
   .env
   install-scripts\
+Start Menu\Programs\uxptools\uxp-web.lnk
 C:\Windows\System32\make.exe
 ```
 
@@ -48,8 +52,8 @@ make -C C:\home\instance\uxplocal.1 remove
 One UAC elevation installs the whole batch. Legacy Scheduled Task names are removed on install.
 uxp-web **Install service** / **Remove service** streams progress and may prompt UAC.
 
-Tier pads (Monitor / LocalDetail): right-click → **Open** / **Set as default** /
-**System Proxy** (WinINET toggle).
+Tier pads (Monitor / LocalDetail): right-click → **Open** (channel page) /
+**Set as default**. System proxy is controlled from **Settings** proxy mode.
 
 **Settings** (uxp-web `/settings`): proxy mode None / Global / Smart / Foreigns and
 DNS mode None / Global / Smart. Modes other than None start local 分流 helpers
@@ -64,9 +68,9 @@ shadowsocks-rust `sslocal`). Deprecated `xchacha20-ietf-poly1305` was removed fr
 
 ```bash
 make runtime-win32
-make -C template/uxplocal/win32 packages
-make -C template/uxplocal/win32 setup-msi   # needs wixl / WiX → setup.msi
-make -C template/uxplocal/win32 setup       # needs ISCC → setup.exe
+make -C port/win32 packages
+make -C port/win32 setup-msi   # needs wixl / WiX → port/win32/setup.msi
+make -C port/win32 setup       # needs ISCC → setup.exe
 ```
 
 ## Deploy (dev / refresh without MSI)
@@ -75,13 +79,14 @@ make -C template/uxplocal/win32 setup       # needs ISCC → setup.exe
 ./bin/uxpinstall deploy local --host lenik-p73 --mode win32
 # pushes runtime + shared win32 helpers + System32\make + uxp + instances
 ./bin/uxpinstall deploy web --host lenik-p73
-# → C:\Program Files\uxptools\uxp-web.exe
+# → C:\Program Files\uxptools\uxp-web\ (unpacked) + Start Menu shortcut
 ```
 
 ## Electron console
 
-`uxp-web.exe` lives under **Program Files\uxptools** (after setup or `deploy web`).  
-`.env` next to it sets `UXP_INSTANCE_ROOT` / `UXP_REPO` (system Python; no bundled Python).
+Unpacked app at **`Program Files\uxptools\uxp-web\`** (after setup or `deploy web`) —
+faster cold start than a single portable `.exe`.  
+`.env` in `Program Files\uxptools\` sets `UXP_INSTANCE_ROOT` / `UXP_REPO` (system Python).
 
 ## vs Docker / bare
 
